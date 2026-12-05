@@ -24,6 +24,11 @@ final class EchoHandler implements UnaryCallHandlerInterface
 
         match (\substr($call->getMessage(), 2)) {
             'reject' => throw new GrpcException(StatusCode::InvalidArgument, 'Rejected.'),
+            'bad-details' => throw new GrpcException(StatusCode::NotFound, 'Not found.', ['not a detail']),
+            'answer-then-reject' => (static function () use ($call): never {
+                $call->respond('answered');
+                throw new GrpcException(StatusCode::Aborted, 'Rejected after the answer.');
+            })(),
             'deny' => $call->fail(new Status(StatusCode::PermissionDenied, 'Denied.')),
             'crash' => throw new \RuntimeException('Failure at a private backend'),
             'forget' => null,

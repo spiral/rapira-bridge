@@ -126,6 +126,44 @@ final class DispatcherTest
         Assert::same($reported, ['Failure after the answer']);
     }
 
+    public function statusTheHostRefusesIsReplacedWithInternal(): void
+    {
+        $call = self::call('bad-details');
+        $next = self::call('next');
+        $app = Application::boot(Mode::Dispatcher, new FakeGrpcDispatcher($call, $next));
+        $reported = [];
+        $app->container->get(ExceptionHandler::class)->addReporter(
+            static function (\Throwable $e) use (&$reported): void {
+                $reported[] = $e::class;
+            },
+        );
+
+        $app->kernel->serve();
+
+        Assert::same($reported, [\TypeError::class]);
+        Assert::same($call->status?->code, StatusCode::Internal);
+        Assert::same($call->status->message, 'A status detail must be an ErrorDetail.');
+        Assert::same($next->response, "\x0a\x04next");
+    }
+
+    public function grpcExceptionAfterTheAnswerIsReported(): void
+    {
+        $call = self::call('answer-then-reject');
+        $app = Application::boot(Mode::Dispatcher, new FakeGrpcDispatcher($call));
+        $reported = [];
+        $app->container->get(ExceptionHandler::class)->addReporter(
+            static function (\Throwable $e) use (&$reported): void {
+                $reported[] = $e->getMessage();
+            },
+        );
+
+        $app->kernel->serve();
+
+        Assert::same($call->response, 'answered');
+        Assert::null($call->status);
+        Assert::same($reported, ['Rejected after the answer.']);
+    }
+
     public function failureThatEscapesStillFinalizesTheCall(): void
     {
         $call = new FakeServerStreamingCall(new \LogicException('The host binding broke.'));

@@ -8,6 +8,7 @@ use Rapira\Exception\AlreadyFinalizedError;
 use Rapira\Exception\WorkDiscardedException;
 use Rapira\Grpc\Call\Context;
 use Rapira\Grpc\Call\Protocol;
+use Rapira\Grpc\ErrorDetail;
 use Rapira\Grpc\Metadata;
 use Rapira\Grpc\Responder\ResponseMetadata;
 use Rapira\Grpc\Status;
@@ -16,7 +17,7 @@ use Rapira\InetAddress;
 
 /**
  * In-memory {@see UnaryCall} that records how the worker answers it and enforces what the host does: one
- * answer, nothing after finalization, nothing once the host closed the call.
+ * answer, nothing after finalization, nothing once the host closed the call, only `ErrorDetail` details.
  */
 final class FakeUnaryCall implements UnaryCall
 {
@@ -87,6 +88,10 @@ final class FakeUnaryCall implements UnaryCall
 
     public function fail(Status $status): void
     {
+        foreach ($status->details as $detail) {
+            $detail instanceof ErrorDetail or throw new \TypeError('A status detail must be an ErrorDetail.');
+        }
+
         $this->assertOpen();
         $this->status = $status;
     }

@@ -1,5 +1,5 @@
 [grpc]
-listen = "127.0.0.1:50951"
+listen = "127.0.0.1:8093"
 descriptor_set = "echo.binpb"
 services = ["rapira.test.Echo"]
 reflection = false

@@ -27,6 +27,9 @@ final class FakeGrpcDispatcher implements GrpcDispatcher
     /** @var list<UnaryCall|ServerStreamingCall|ClientStreamingCall|BidiStreamingCall> */
     private array $queue;
 
+    /** @var \WeakReference<UnaryCall|ServerStreamingCall|ClientStreamingCall|BidiStreamingCall>|null */
+    private ?\WeakReference $last = null;
+
     public function __construct(UnaryCall|ServerStreamingCall|ClientStreamingCall|BidiStreamingCall ...$calls)
     {
         $this->queue = \array_values($calls);
@@ -47,7 +50,15 @@ final class FakeGrpcDispatcher implements GrpcDispatcher
         ++$this->receives;
         ($this->beforeReceive)?->__invoke();
 
-        return \array_shift($this->queue) ?? throw new ClosedException('Drained.');
+        // As the host: the worker serves one call at a time, so the previous one must be settled first.
+        $previous = $this->last?->get();
+        $previous === null || $previous->isFinalized() || $previous->isCancelled()
+            or throw new \Error('The previous call is still open.');
+
+        $call = \array_shift($this->queue) ?? throw new ClosedException('Drained.');
+        $this->last = \WeakReference::create($call);
+
+        return $call;
     }
 
     public function getInfo(): GrpcDispatcherInfo

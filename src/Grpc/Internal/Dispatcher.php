@@ -69,7 +69,7 @@ final readonly class Dispatcher implements DispatcherInterface
     /**
      * Serves one call; false once the host drained the dispatcher.
      *
-     * The call lives in a local of this frame and is released before the next `receive()`.
+     * Every path settles the call before the next `receive()`, which the host refuses while one is open.
      */
     private function serveNext(UnaryCallHandlerInterface $handler): bool
     {
@@ -99,20 +99,18 @@ final readonly class Dispatcher implements DispatcherInterface
     {
         try {
             $handler->handle($call);
-            $call->isFinalized() or $call->isCancelled() or throw new \LogicException(
+            // A call the host closed counts as finalized too.
+            $call->isFinalized() or throw new \LogicException(
                 \sprintf('The gRPC handler returned without answering `%s`.', $call->getContext()->method),
             );
         } catch (WorkDiscardedException) {
             // The host closed the call meanwhile and has already failed it.
         } catch (GrpcException $e) {
-            $this->fail($call, $e->status);
+            // Once the call is answered, the status has nowhere to go.
+            $call->isFinalized() ? $this->errorHandler->report($e) : $this->fail($call, $e->status);
         } catch (\Throwable $e) {
             $this->errorHandler->report($e);
-            $this->fail($call, new Status(
-                StatusCode::Internal,
-                // The status message reaches the client, and an exception message may hold internals.
-                $this->environment->isProduction() ? 'Internal server error.' : $e->getMessage(),
-            ));
+            $this->fail($call, $this->internal($e));
         }
     }
 
@@ -125,6 +123,19 @@ final readonly class Dispatcher implements DispatcherInterface
             $call->fail($status);
         } catch (WorkDiscardedException|AlreadyFinalizedError) {
             // The handler answered before it failed, or the host closed the call: the answer stands.
+        } catch (\Throwable $e) {
+            // The host refused the status itself, such as a detail that is not an `ErrorDetail`.
+            $this->errorHandler->report($e);
+            $call->fail($this->internal($e));
         }
+    }
+
+    private function internal(\Throwable $e): Status
+    {
+        return new Status(
+            StatusCode::Internal,
+            // The status message reaches the client, and an exception message may hold internals.
+            $this->environment->isProduction() ? 'Internal server error.' : $e->getMessage(),
+        );
     }
 }

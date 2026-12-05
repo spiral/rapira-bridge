@@ -19,7 +19,7 @@ use Testo\Test;
 #[RunRapira(mode: Mode::Dispatcher, address: '127.0.0.1:8092', readyTimeout: 15.0)]
 final class DispatcherModeTest
 {
-    private const ENDPOINT = 'http://127.0.0.1:50951/rapira.test.Echo/Ping';
+    private const ENDPOINT = 'http://127.0.0.1:8093/rapira.test.Echo/Ping';
 
     public function answersUnaryCall(): void
     {
