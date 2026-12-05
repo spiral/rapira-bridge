@@ -78,12 +78,22 @@ rapira serve
   response into the exchange: a small body in one write, a large one streamed in chunks.
 - Requests are served one at a time, and the application is finalized after each of them.
 - A failure in the handler, or in the response body before the head went out, is reported to the exception
-  handler and answered with `500` — with the error details outside the production environment.
+  handler and answered with `500` — with the error details outside the production environment. A failure
+  after the head went out leaves the response unfinished, and the host breaks the connection.
+- A response to `HEAD` declares the length of the body a `GET` would get, without sending it.
+
+### Limitations
+
+- Only the dispatcher mode is served. The worker mode is reported as unsupported; the classic mode is a plain
+  SAPI request and is left to other dispatchers.
+- The kernel serves with the first dispatcher that accepts the process. Under Rapira `PHP_SAPI` is not `cli`,
+  so a SAPI dispatcher (`spiral/sapi-bridge`) loaded before `HttpBootloader` takes the process over: keep it
+  after, or out of a kernel that runs under Rapira.
 
 ## Testing
 
 ```bash
-composer test             # all suites
+composer test             # all suites, the acceptance one included
 composer test:unit
 composer test:feature     # the application against a scripted Rapira runtime
 composer test:acceptance  # the application under the real `rapira` binary, downloaded on demand
