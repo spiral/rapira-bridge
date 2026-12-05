@@ -20,7 +20,7 @@ jobs:
       os: >-
         ['ubuntu-latest']
       php: >-
-        ['8.4', '8.5']
+        ['8.4', '8.5', '8.6']
       dependencies: >-
         ['lowest', 'highest']
       run: vendor/bin/testo --suite=Unit --suite=Feature
@@ -37,7 +37,7 @@ jobs:
       os: >-
         ['windows-latest']
       php: >-
-        ['8.4', '8.5']
+        ['8.4', '8.5', '8.6']
       coverage: none
       run: vendor/bin/testo --suite=Unit --suite=Feature
 
@@ -47,7 +47,7 @@ jobs:
       os: >-
         ['ubuntu-latest', 'windows-latest']
       php: >-
-        ['8.4', '8.5']
+        ['8.4', '8.5', '8.6']
       dependencies: >-
         ['lowest', 'highest']
       coverage: none
