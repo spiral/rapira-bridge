@@ -1,10 +1,22 @@
-# Rapira bridge for Spiral Framework
+<p align="center">
+    <a href="https://spiral.dev"><img alt="Spiral Framework" src="https://github.com/spiral/.github/raw/main/logo.svg" style="display: block"></a>
+</p>
 
-[![PHP](https://img.shields.io/packagist/php-v/spiral/rapira-bridge.svg?style=flat-square&logo=php)](https://packagist.org/packages/spiral/rapira-bridge)
-[![Latest Version on Packagist](https://img.shields.io/packagist/v/spiral/rapira-bridge.svg?style=flat-square&logo=packagist)](https://packagist.org/packages/spiral/rapira-bridge)
-[![testo](https://github.com/spiral/rapira-bridge/actions/workflows/testo.yml/badge.svg?branch=1.x)](https://github.com/spiral/rapira-bridge/actions/workflows/testo.yml)
-[![static analysis](https://github.com/spiral/rapira-bridge/actions/workflows/psalm.yml/badge.svg?branch=1.x)](https://github.com/spiral/rapira-bridge/actions/workflows/psalm.yml)
-[![Codecov](https://img.shields.io/codecov/c/github/spiral/rapira-bridge/1.x?style=flat-square&logo=codecov)](https://app.codecov.io/gh/spiral/rapira-bridge)
+<p align="center">Rapira application server integration for Spiral Framework</p>
+
+<div align="center">
+
+[![Documentation](https://img.shields.io/badge/Documentation-blue?style=for-the-badge&logo=gitbook&logoColor=white)](https://rapira.rs/docs/dispatcher/)
+[![Sponsor](https://img.shields.io/static/v1?style=for-the-badge&label=&message=Sponsor&logo=githubsponsors&logoColor=white&color=%23EA4AAA)](https://github.com/sponsors/spiral)
+
+[![Psalm Level](https://shepherd.dev/github/spiral/rapira-bridge/level.svg)](https://shepherd.dev/github/spiral/rapira-bridge)
+[![Type Coverage](https://shepherd.dev/github/spiral/rapira-bridge/coverage.svg)](https://shepherd.dev/github/spiral/rapira-bridge)
+[![Codecov](https://codecov.io/gh/spiral/rapira-bridge/branch/1.x/graph/badge.svg)](https://app.codecov.io/gh/spiral/rapira-bridge/tree/1.x)
+[![Mutation testing badge](https://img.shields.io/endpoint?style=flat&url=https%3A%2F%2Fbadge-api.stryker-mutator.io%2Fgithub.com%2Fspiral%2Frapira-bridge%2F1.x)](https://dashboard.stryker-mutator.io/reports/github.com/spiral/rapira-bridge/1.x)
+
+</div>
+
+<br />
 
 Runs a [Spiral](https://spiral.dev) application under [Rapira](https://rapira.rs), the PHP application server
 written in Rust.
@@ -12,19 +24,23 @@ written in Rust.
 The bridge serves HTTP in Rapira's **dispatcher mode**: one long-lived PHP process takes request/response
 exchanges from the host, runs each through the Spiral HTTP pipeline and writes the response back.
 
-## Requirements
+## Get Started
 
-- PHP 8.4+
-- Spiral Framework 3.15.6+
-- a PSR-7 and PSR-17 implementation, e.g. [`spiral/nyholm-bridge`](https://github.com/spiral/nyholm-bridge)
-
-## Installation
+### Installation
 
 ```bash
 composer require spiral/rapira-bridge
 ```
 
-## Usage
+[![PHP](https://img.shields.io/packagist/php-v/spiral/rapira-bridge.svg?style=flat-square&logo=php)](https://packagist.org/packages/spiral/rapira-bridge)
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/spiral/rapira-bridge.svg?style=flat-square&logo=packagist)](https://packagist.org/packages/spiral/rapira-bridge)
+[![License](https://img.shields.io/packagist/l/spiral/rapira-bridge.svg?style=flat-square)](LICENSE)
+[![Total Downloads](https://img.shields.io/packagist/dt/spiral/rapira-bridge.svg?style=flat-square)](https://packagist.org/packages/spiral/rapira-bridge/stats)
+
+The bridge needs Spiral Framework 3.15.6+ and a PSR-7 and PSR-17 implementation, e.g.
+[`spiral/nyholm-bridge`](https://github.com/spiral/nyholm-bridge).
+
+### Usage
 
 Add the HTTP bootloader to the application kernel:
 
@@ -68,7 +84,7 @@ mode = "dispatcher"
 rapira serve
 ```
 
-### What the bridge does
+## What the bridge does
 
 - `RapiraBootloader` exposes the runtime to the container: `Rapira\Mode`, `Rapira\Dispatcher` and
   `Rapira\Http\HttpDispatcher`. When the pool hands the process a dispatcher no bootloader serves, it fails
@@ -83,7 +99,7 @@ rapira serve
 - A response to `HEAD` declares the length of the body a `GET` would get, without sending it — when the body
   knows its size or the application declared `Content-Length`.
 
-### Limitations
+## Limitations
 
 - Only the dispatcher mode is served. The worker mode is reported as unsupported; the classic mode is a plain
   SAPI request and is left to other dispatchers.
@@ -108,8 +124,3 @@ composer psalm
 composer infect
 composer cs:fix
 ```
-
-## License
-
-MIT License (MIT). Please see [`LICENSE`](./LICENSE) for more information. Maintained by
-[Spiral Scout](https://spiralscout.com).
