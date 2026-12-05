@@ -1,0 +1,14 @@
+# Line-ending normalization for text files.
+* text=auto eol=lf
+
+# PHP-aware hunk headers in `git diff`.
+*.php diff=php
+
+# Nothing goes into the dist archive except what is re-included below.
+* export-ignore
+
+/composer.json   -export-ignore
+/LICENSE         -export-ignore
+/README.md       -export-ignore
+/src             -export-ignore
+/src/**          -export-ignore

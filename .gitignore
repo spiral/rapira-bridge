@@ -1,0 +1,12 @@
+/.*/
+!/.github/
+/runtime/
+/vendor/
+/vendor-bin/*/vendor/
+/vendor-bin/*/composer.lock
+/vendor-bin/*/.*/
+/composer.lock
+/coverage.clover
+*.log
+# Per-run configs the rapira/testing plugin writes next to the application
+.rapira-*.toml
