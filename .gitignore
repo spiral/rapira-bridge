@@ -2,11 +2,8 @@
 !/.github/
 /runtime/
 /vendor/
-/vendor-bin/*/vendor/
-/vendor-bin/*/composer.lock
-/vendor-bin/*/.*/
+/.env
 /composer.lock
-/coverage.clover
 *.log
-# Per-run configs the rapira/testing plugin writes next to the application
-.rapira-*.toml
+# rapira/testing writes per-run configs next to rapira.toml; a killed run leaves them behind
+/tests/App/.rapira-*.toml
