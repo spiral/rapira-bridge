@@ -80,7 +80,8 @@ rapira serve
 - A failure in the handler, or in the response body before the head went out, is reported to the exception
   handler and answered with `500` — with the error details outside the production environment. A failure
   after the head went out leaves the response unfinished, and the host breaks the connection.
-- A response to `HEAD` declares the length of the body a `GET` would get, without sending it.
+- A response to `HEAD` declares the length of the body a `GET` would get, without sending it — when the body
+  knows its size or the application declared `Content-Length`.
 
 ### Limitations
 

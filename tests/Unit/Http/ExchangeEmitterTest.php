@@ -72,13 +72,78 @@ final class ExchangeEmitterTest
 
     public function headResponseOfALargeBodyIsNotRead(): void
     {
-        $exchange = FakeExchange::for('/', method: 'head');
+        $exchange = FakeExchange::for('/', method: 'HEAD');
         $body = new ScriptedStream([], new \RuntimeException('The body was read.'), 100);
 
         (new ExchangeEmitter($exchange, bufferSize: 4))->emit(new Response(200, [], $body));
 
         Assert::same($exchange->headers, ['content-length' => ['100']]);
         Assert::same($exchange->chunks, ['']);
+    }
+
+    public function lowercaseHeadIsAnotherMethod(): void
+    {
+        $exchange = FakeExchange::for('/', method: 'head');
+
+        (new ExchangeEmitter($exchange))->emit(new Response(200, [], 'body'));
+
+        Assert::same($exchange->headers, []);
+        Assert::same($exchange->chunks, ['body']);
+    }
+
+    public function noContentBodyIsNotRead(): void
+    {
+        $exchange = new FakeExchange();
+        $body = new ScriptedStream([], new \RuntimeException('The body was read.'));
+
+        (new ExchangeEmitter($exchange))->emit(new Response(204, [], $body));
+
+        Assert::same($exchange->status, 204);
+        Assert::same($exchange->chunks, ['']);
+    }
+
+    public function interimStatusIsRefusedBeforeAnythingIsWritten(): void
+    {
+        $exchange = new FakeExchange();
+        $emitter = new ExchangeEmitter($exchange);
+
+        try {
+            $emitter->emit(new Response(103));
+            Assert::fail('An interim status was accepted.');
+        } catch (\UnexpectedValueException $e) {
+            Assert::same($e->getMessage(), 'An interim status 103 cannot answer a request.');
+        }
+
+        Assert::null($exchange->status);
+        Assert::false($emitter->isCommitted());
+    }
+
+    public function switchingProtocolsIsAFinalStatus(): void
+    {
+        $exchange = new FakeExchange();
+
+        (new ExchangeEmitter($exchange))->emit(new Response(101));
+
+        Assert::same($exchange->status, 101);
+    }
+
+    public function emitterKnowsWhenTheHeadIsOut(): void
+    {
+        $failsFirst = new ExchangeEmitter(new FakeExchange());
+        $failsLater = new ExchangeEmitter(new FakeExchange());
+
+        Assert::false($failsFirst->isCommitted());
+        try {
+            $failsFirst->emit(new Response(200, [], new ScriptedStream([], new \RuntimeException('Broken body'))));
+        } catch (\RuntimeException) {
+        }
+        try {
+            $failsLater->emit(new Response(200, [], new ScriptedStream(['head'], new \RuntimeException('Broken body'))));
+        } catch (\RuntimeException) {
+        }
+
+        Assert::false($failsFirst->isCommitted());
+        Assert::true($failsLater->isCommitted());
     }
 
     public function emptyBodilessResponseKeepsTheDeclaredLength(): void

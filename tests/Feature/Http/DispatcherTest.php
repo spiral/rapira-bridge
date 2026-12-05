@@ -244,7 +244,7 @@ final class DispatcherTest
 
     public function failedExchangeIsReleasedBeforeWaitingForMoreWork(): void
     {
-        // Xdebug's develop mode keeps the last exception, and with it the frame holding the exchange.
+        // Xdebug's develop mode keeps the last exception together with the local variables of its frames.
         \in_array('develop', \explode(',', (string) \ini_get('xdebug.mode')), true)
             and throw new SkipTest('Xdebug develop mode keeps the exchange alive.');
 
@@ -257,21 +257,61 @@ final class DispatcherTest
         $dispatcher->beforeReceive = static function () use ($dispatcher, $reference, &$released): void {
             $dispatcher->receives === 2 and $released = $reference->get() === null;
         };
+        $app = Application::boot(Mode::Dispatcher, $dispatcher, ['APP_ENV' => 'production']);
+        // A reporter that keeps the exception keeps its trace, with the arguments of every frame.
+        $retained = [];
+        $app->container->get(ExceptionHandler::class)->addReporter(
+            static function (\Throwable $e) use (&$retained): void {
+                $retained[] = $e;
+            },
+        );
 
-        $this->serve($dispatcher);
+        $app->kernel->serve();
 
+        Assert::count($retained, 1);
         Assert::true($released);
+    }
+
+    public function failureAfterTheHeadIsReportedWithoutRendering(): void
+    {
+        $exchange = FakeExchange::for('/partial');
+        $app = Application::boot(Mode::Dispatcher, new FakeHttpDispatcher($exchange));
+        $handler = new class extends ExceptionHandler {
+            /** @var list<string> */
+            public array $reported = [];
+
+            public function report(\Throwable $exception): void
+            {
+                $this->reported[] = $exception->getMessage();
+            }
+
+            public function render(
+                \Throwable $exception,
+                ?Verbosity $verbosity = Verbosity::BASIC,
+                ?string $format = null,
+            ): string {
+                throw new \LogicException('Nothing should be rendered.');
+            }
+        };
+        $app->container->bindSingleton(ExceptionHandlerInterface::class, $handler);
+
+        $app->kernel->serve();
+
+        Assert::same($handler->reported, ['Failure after the head went out']);
+        Assert::same($exchange->getBody(), 'partial');
     }
 
     public function exchangeCancelledWhileQueuedIsSkipped(): void
     {
         $exchange = FakeExchange::for('/hello');
         $exchange->discard();
+        $next = FakeExchange::for('/hello?name=next');
 
-        $app = $this->serve(new FakeHttpDispatcher($exchange));
+        $app = $this->serve(new FakeHttpDispatcher($exchange, $next));
 
         Assert::null($exchange->status);
-        Assert::same($app->container->get(Finalizations::class)->count, 0);
+        Assert::same($next->getBody(), 'Hello, next');
+        Assert::same($app->container->get(Finalizations::class)->count, 1);
     }
 
     public function exchangeClosedByTheHostStillGetsFinalized(): void

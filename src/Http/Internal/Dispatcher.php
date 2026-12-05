@@ -55,27 +55,31 @@ final readonly class Dispatcher implements DispatcherInterface
     #[\Override]
     public function serve(): void
     {
-        try {
-            while (true) {
-                $this->serveExchange($this->dispatcher->receive());
-            }
-        } catch (ClosedException) {
-            // Drained: no more work will ever arrive.
-        }
+        while ($this->serveNext());
     }
 
     /**
-     * Handling and emitting fail separately: until the head is committed an error response can still take
-     * the place of the one that failed; after that the exchange is left unfinalized and the host fails it.
+     * Serves one exchange; false once the host drained the dispatcher.
      *
-     * A method of its own so that the exchange is released, and an unfinalized one failed by the host,
-     * before the worker blocks waiting for the next one.
+     * Handling and emitting fail separately: until the head is committed an error response can still take
+     * the place of the one that failed; after that the exchange is left unfinalized and the host fails it
+     * once it is released.
+     *
+     * The exchange lives in a local of its own frame, never in an argument: an exception trace keeps the
+     * arguments of every frame, and a reporter that keeps the exception would keep an unfinalized exchange
+     * alive, which the host refuses to receive past.
      */
-    private function serveExchange(Exchange $exchange): void
+    private function serveNext(): bool
     {
+        try {
+            $exchange = $this->dispatcher->receive();
+        } catch (ClosedException) {
+            return false;
+        }
+
         // The client left or the deadline passed while the unit waited in the queue.
         if ($exchange->isCancelled()) {
-            return;
+            return true;
         }
 
         try {
@@ -91,14 +95,26 @@ final readonly class Dispatcher implements DispatcherInterface
             } catch (WorkDiscardedException) {
                 // The host closed the exchange meanwhile and has already failed it.
             } catch (\Throwable $e) {
-                try {
-                    $emitter->emit($this->errorToResponse($e));
-                } catch (\Throwable) {
-                    // The head is already out: nothing left to answer with.
+                if ($emitter->isCommitted()) {
+                    // Nothing can replace a response whose head is out.
+                    $this->errorHandler->report($e);
+                } else {
+                    $this->emitError($emitter, $e);
                 }
             }
         } finally {
             $this->finalizer->finalize(false);
+        }
+
+        return true;
+    }
+
+    private function emitError(ExchangeEmitter $emitter, \Throwable $e): void
+    {
+        try {
+            $emitter->emit($this->errorToResponse($e));
+        } catch (\Throwable) {
+            // The host closed the exchange, or the error response failed too: nobody left to answer.
         }
     }
 

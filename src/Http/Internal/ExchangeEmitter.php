@@ -20,16 +20,18 @@ use Rapira\Http\Exchange;
  *
  * @internal
  */
-final readonly class ExchangeEmitter
+final class ExchangeEmitter
 {
     public const DEFAULT_BUFFER_SIZE = 8_388_608;
+
+    private bool $committed = false;
 
     /**
      * @param positive-int $bufferSize Bytes per body write. A body no longer than this goes out in a single write.
      */
     public function __construct(
-        private Exchange $exchange,
-        private int $bufferSize = self::DEFAULT_BUFFER_SIZE,
+        private readonly Exchange $exchange,
+        private readonly int $bufferSize = self::DEFAULT_BUFFER_SIZE,
     ) {
         /** @psalm-suppress DocblockTypeContradiction The type only promises it. */
         $bufferSize > 0 or throw new \InvalidArgumentException('The buffer size must be greater than zero.');
@@ -39,22 +41,28 @@ final readonly class ExchangeEmitter
     {
         /** @var int<100, 599> $status */
         $status = $response->getStatusCode();
+        // An interim head would go out at once, and the next write would commit a bare `200` in place of the response.
+        ($status >= 200 || $status === 101) or throw new \UnexpectedValueException(
+            \sprintf('An interim status %d cannot answer a request.', $status),
+        );
+
         [$headers, $declared] = $this->collectHeaders($response);
         $body = $response->getBody();
         $readable = $body->isReadable();
         $size = $readable ? $this->remainingSize($body) : 0;
 
         if ($this->isBodiless($status)) {
-            // The host drops the body and keeps the declared length, which must be the one a GET would get.
+            // The host drops the body. A HEAD response keeps the declared length, which must be the one a GET
+            // would get; the host strips it from a 204 or 304 itself.
             $length = $size === null || $size === 0 ? $declared : $size;
             $length === null or $headers['content-length'] = [(string) $length];
-            $this->exchange->writeHead($status, $headers);
+            $this->writeHead($status, $headers);
             $this->exchange->writeBody('');
             return;
         }
 
         if (!$readable) {
-            $this->exchange->writeHead($status, $headers);
+            $this->writeHead($status, $headers);
             $this->exchange->writeBody('');
             return;
         }
@@ -63,7 +71,7 @@ final readonly class ExchangeEmitter
             // Read before the head is committed: a body that fails to render leaves the exchange
             // untouched, and an error response can still take its place. The host computes the length itself.
             $contents = $body->getContents();
-            $this->exchange->writeHead($status, $headers);
+            $this->writeHead($status, $headers);
             $this->exchange->writeBody($contents);
             return;
         }
@@ -73,6 +81,14 @@ final readonly class ExchangeEmitter
         $length === null or $headers['content-length'] = [(string) $length];
 
         $this->stream($status, $headers, $body, $length);
+    }
+
+    /**
+     * Whether a head has been committed, so that nothing can take the place of this response any more.
+     */
+    public function isCommitted(): bool
+    {
+        return $this->committed;
     }
 
     /**
@@ -87,7 +103,7 @@ final readonly class ExchangeEmitter
     {
         // The first chunk is read before the head is committed, so a failure at the start can still be answered.
         $chunk = $length === 0 || $body->eof() ? '' : $this->read($body, $length);
-        $this->exchange->writeHead($status, $headers);
+        $this->writeHead($status, $headers);
         $length === null or $length -= \strlen($chunk);
 
         while (($length === null || $length > 0) && !$body->eof()) {
@@ -136,11 +152,22 @@ final readonly class ExchangeEmitter
     }
 
     /**
-     * A response the host sends without a body: to a `HEAD` request, or a `304`.
+     * @param int<100, 599> $status
+     * @param array<non-empty-string, list<string>> $headers
+     */
+    private function writeHead(int $status, array $headers): void
+    {
+        $this->exchange->writeHead($status, $headers);
+        $this->committed = true;
+    }
+
+    /**
+     * A response the host sends without a body: a `204`, a `304`, or one to a `HEAD` request.
      */
     private function isBodiless(int $status): bool
     {
-        return $status === 304 || \strcasecmp($this->exchange->getRequest()->method, 'HEAD') === 0;
+        // The method is case-sensitive, and so is the host: `head` is an extension method with a body.
+        return $status === 204 || $status === 304 || $this->exchange->getRequest()->method === 'HEAD';
     }
 
     /**
