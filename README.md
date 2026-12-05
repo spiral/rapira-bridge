@@ -16,7 +16,7 @@ exchanges from the host, runs each through the Spiral HTTP pipeline and writes t
 
 - PHP 8.4+
 - Spiral Framework 3.15.6+
-- a PSR-17 implementation, e.g. [`spiral/nyholm-bridge`](https://github.com/spiral/nyholm-bridge)
+- a PSR-7 and PSR-17 implementation, e.g. [`spiral/nyholm-bridge`](https://github.com/spiral/nyholm-bridge)
 
 ## Installation
 
