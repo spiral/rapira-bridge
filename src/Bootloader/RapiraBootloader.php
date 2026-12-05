@@ -40,10 +40,14 @@ final class RapiraBootloader extends Bootloader
 
     public function init(AbstractKernel $kernel): void
     {
-        // Registered once every bootloader has added its dispatcher, so it is the last one asked.
-        $kernel->bootstrapped(static function (KernelInterface $kernel): void {
-            /** @psalm-suppress InvalidArgument KernelInterface lacks the class-name form the kernel accepts */
-            $kernel->addDispatcher(FallbackDispatcher::class);
+        // The fallback claims every dispatcher-mode process, so it must be the last dispatcher the kernel asks.
+        // A callback added from a `bootstrapped` callback runs after all the others, including those that
+        // bootloaders loaded later register to add their own dispatchers.
+        $kernel->bootstrapped(static function (AbstractKernel $kernel): void {
+            $kernel->bootstrapped(static function (KernelInterface $kernel): void {
+                /** @psalm-suppress InvalidArgument KernelInterface lacks the class-name form the kernel accepts */
+                $kernel->addDispatcher(FallbackDispatcher::class);
+            });
         });
     }
 }

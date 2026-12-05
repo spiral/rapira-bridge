@@ -15,6 +15,8 @@ use Rapira\Work;
 use Spiral\Boot\Exception\BootException;
 use Spiral\RapiraBridge\Bootloader\HttpBootloader;
 use Spiral\RapiraBridge\Exception\DispatcherNotFoundException;
+use Spiral\RapiraBridge\Tests\App\Jobs\JobsDispatcher;
+use Spiral\RapiraBridge\Tests\App\Jobs\JobsKernel;
 use Spiral\RapiraBridge\Tests\App\RapiraOnlyKernel;
 use Spiral\RapiraBridge\Tests\Feature\Support\Application;
 use Testo\Assert;
@@ -46,11 +48,22 @@ final class DispatcherSelectionTest
         );
     }
 
-    public function nothingServesOutsideTheDispatcherMode(): void
+    public function classicModeIsLeftToOtherDispatchers(): void
+    {
+        $app = Application::boot(Mode::Classic);
+
+        Expect::exception(BootException::class)->withMessage('Unable to locate active dispatcher.');
+
+        $app->kernel->serve();
+    }
+
+    public function workerModeIsReported(): void
     {
         $app = Application::boot(Mode::Worker);
 
-        Expect::exception(BootException::class)->withMessage('Unable to locate active dispatcher.');
+        Expect::exception(DispatcherNotFoundException::class)->withMessage(
+            'The Rapira worker mode is not supported by the Spiral bridge, set `mode = "dispatcher"` in the pool.',
+        );
 
         $app->kernel->serve();
     }
@@ -63,6 +76,16 @@ final class DispatcherSelectionTest
             ->withMessage('The Rapira `jobs` dispatcher is not supported by the Spiral bridge.');
 
         $app->kernel->serve();
+    }
+
+    public function dispatcherAddedAfterTheBridgeIsReached(): void
+    {
+        JobsDispatcher::$served = false;
+        $app = Application::boot(Mode::Dispatcher, self::dispatcher('jobs'), kernel: JobsKernel::class);
+
+        $app->kernel->serve();
+
+        Assert::true(JobsDispatcher::$served);
     }
 
     public function missingHttpBootloaderIsReported(): void
