@@ -1,0 +1,21 @@
+{
+    "$schema": "vendor-bin/infection/vendor/infection/infection/resources/schema.json",
+    "source": {
+        "directories": ["src"]
+    },
+    "testFramework": "testo",
+    // The acceptance suite runs the application in rapira processes, which report no coverage.
+    "testFrameworkOptions": "--group=!acceptance",
+    "tmpDir": "runtime",
+    "timeout": 10,
+    "logs": {
+        "text": "runtime/infection.log",
+        "github": true,
+        "stryker": {
+            "report": "1.x"
+        }
+    },
+    "mutators": {
+        "@default": true
+    }
+}
