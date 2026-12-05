@@ -21,8 +21,8 @@
 Runs a [Spiral](https://spiral.dev) application under [Rapira](https://rapira.rs), the PHP application server
 written in Rust.
 
-The bridge serves HTTP in Rapira's **dispatcher mode**: one long-lived PHP process takes request/response
-exchanges from the host, runs each through the Spiral HTTP pipeline and writes the response back.
+The bridge serves HTTP and unary gRPC in Rapira's **dispatcher mode**: one long-lived PHP process takes units
+of work from the host — request/response exchanges or gRPC calls — and answers them one after another.
 
 ## Get Started
 
@@ -84,11 +84,64 @@ mode = "dispatcher"
 rapira serve
 ```
 
+### gRPC
+
+Add `RapiraBridge\GrpcBootloader::class` to the kernel and bind a `Spiral\RapiraBridge\Grpc\UnaryCallHandlerInterface`
+implementation. The handler receives Rapira's native `Rapira\Grpc\UnaryCall`: the method name in its context
+and the request as binary protobuf. It routes and decodes the call itself, and answers it with `respond()` or
+`fail()`:
+
+```php
+use Rapira\Grpc\Exception\GrpcException;
+use Rapira\Grpc\StatusCode;
+use Rapira\Grpc\UnaryCall;
+use Spiral\RapiraBridge\Grpc\UnaryCallHandlerInterface;
+
+final class EchoHandler implements UnaryCallHandlerInterface
+{
+    public function handle(UnaryCall $call): void
+    {
+        $call->getContext()->method === 'example.Echo/Ping'
+            or throw new GrpcException(StatusCode::Unimplemented, 'Unknown method.');
+
+        $call->respond($call->getMessage());
+    }
+}
+```
+
+```php
+use Spiral\Boot\Bootloader\Bootloader;
+use Spiral\RapiraBridge\Grpc\UnaryCallHandlerInterface;
+
+final class GrpcHandlerBootloader extends Bootloader
+{
+    public function defineSingletons(): array
+    {
+        return [UnaryCallHandlerInterface::class => EchoHandler::class];
+    }
+}
+```
+
+The host dispatches by a protobuf descriptor set, built with its imports:
+`buf build proto --as-file-descriptor-set -o runtime/api.binpb`. The gRPC pool runs the same entry script:
+
+```toml
+# rapira.toml
+[grpc]
+listen = "0.0.0.0:50051"
+descriptor_set = "runtime/api.binpb"
+services = ["example.Echo"]
+
+[grpc.pool]
+entrypoint = "app.php"
+mode = "dispatcher"
+```
+
 ## What the bridge does
 
-- `RapiraBootloader` exposes the runtime to the container: `Rapira\Mode`, `Rapira\Dispatcher` and
-  `Rapira\Http\HttpDispatcher`. When the pool hands the process a dispatcher no bootloader serves, it fails
-  with a hint which bootloader is missing.
+- `RapiraBootloader` exposes the runtime to the container: `Rapira\Mode`, `Rapira\Dispatcher`,
+  `Rapira\Http\HttpDispatcher` and `Rapira\Grpc\GrpcDispatcher`. When the pool hands the process a dispatcher
+  no bootloader serves, it fails with a hint which bootloader is missing.
 - `HttpBootloader` registers the HTTP dispatcher. It hydrates a PSR-7 request from each exchange with
   [`rapira/http`](https://github.com/rapira-rs/http-php), runs it through `Spiral\Http\Http` and writes the
   response into the exchange: a small body in one write, a large one streamed in chunks.
@@ -98,11 +151,16 @@ rapira serve
   after the head went out leaves the response unfinished, and the host breaks the connection.
 - A response to `HEAD` declares the length of the body a `GET` would get, without sending it — when the body
   knows its size or the application declared `Content-Length`.
+- `GrpcBootloader` registers the gRPC dispatcher. A worker without a bound handler fails at its start. Each
+  unary call goes to the handler, and the application is finalized after it. A `GrpcException` fails the call
+  with its status; any other failure is reported and fails it with `INTERNAL` — with the exception message
+  outside the production environment. A call the handler leaves unanswered fails with `INTERNAL` too.
 
 ## Limitations
 
 - Only the dispatcher mode is served. The worker mode is reported as unsupported; the classic mode is a plain
   SAPI request and is left to other dispatchers.
+- gRPC serves unary calls only: streaming calls are answered `UNIMPLEMENTED`.
 - The kernel serves with the first dispatcher that accepts the process. Under Rapira `PHP_SAPI` is not `cli`,
   so a SAPI dispatcher (`spiral/sapi-bridge`) loaded before `HttpBootloader` takes the process over: keep it
   after, or out of a kernel that runs under Rapira.
