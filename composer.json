@@ -68,7 +68,7 @@
         "test": "testo",
         "test:unit": "testo --suite=Unit",
         "test:feature": "testo --suite=Feature",
-        "test:acceptance": "testo --suite=Acceptance",
+        "test:acceptance": "testo --suite=Acceptance --suite=GrpcAcceptance",
         "infect": "infection --configuration=infection.json5",
         "infect:ci": "infection --configuration=infection.json5 --threads=max --show-mutations --ignore-msi-with-no-mutations --min-msi=90 --min-covered-msi=90",
         "psalm": "psalm -c vendor-bin/psalm/psalm.xml",

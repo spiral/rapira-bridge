@@ -6,6 +6,7 @@ namespace Spiral\RapiraBridge\Tests\Feature\Bootloader;
 
 use Rapira\Dispatcher;
 use Rapira\DispatcherInfo;
+use Rapira\Grpc\GrpcDispatcher;
 use Rapira\Http\HttpDispatcher;
 use Rapira\Mode;
 use Rapira\Sdk\Http\DispatcherRequestFactory;
@@ -13,12 +14,16 @@ use Rapira\Sdk\Testing\Double\FakeRuntime;
 use Rapira\Sdk\Testing\Double\Http\FakeHttpDispatcher;
 use Rapira\Work;
 use Spiral\Boot\Exception\BootException;
+use Spiral\RapiraBridge\Bootloader\GrpcBootloader;
 use Spiral\RapiraBridge\Bootloader\HttpBootloader;
 use Spiral\RapiraBridge\Exception\DispatcherNotFoundException;
+use Spiral\RapiraBridge\Tests\App\Grpc\GrpcOnlyKernel;
+use Spiral\RapiraBridge\Tests\App\HttpOnlyKernel;
 use Spiral\RapiraBridge\Tests\App\Jobs\JobsDispatcher;
 use Spiral\RapiraBridge\Tests\App\Jobs\JobsKernel;
 use Spiral\RapiraBridge\Tests\App\RapiraOnlyKernel;
 use Spiral\RapiraBridge\Tests\Feature\Support\Application;
+use Spiral\RapiraBridge\Tests\Feature\Support\Grpc\FakeGrpcDispatcher;
 use Testo\Assert;
 use Testo\Expect;
 use Testo\Lifecycle\AfterTest;
@@ -98,6 +103,53 @@ final class DispatcherSelectionTest
         ));
 
         $app->kernel->serve();
+    }
+
+    public function protocolBootloadersLoadTheRuntime(): void
+    {
+        foreach ([HttpOnlyKernel::class, GrpcOnlyKernel::class] as $kernel) {
+            $app = Application::boot(Mode::Dispatcher, new FakeGrpcDispatcher(), kernel: $kernel);
+
+            Assert::same($app->container->get(Mode::class), Mode::Dispatcher, $kernel);
+        }
+    }
+
+    public function grpcDispatcherIsExposed(): void
+    {
+        $dispatcher = new FakeGrpcDispatcher();
+
+        $app = Application::boot(Mode::Dispatcher, $dispatcher);
+
+        Assert::same($app->container->get(GrpcDispatcher::class), $dispatcher);
+    }
+
+    public function missingGrpcBootloaderIsReported(): void
+    {
+        $app = Application::boot(Mode::Dispatcher, new FakeGrpcDispatcher(), kernel: RapiraOnlyKernel::class);
+
+        Expect::exception(DispatcherNotFoundException::class)->withMessage(\sprintf(
+            'To serve the Rapira `grpc` dispatcher, add `%s` to the bootloaders of the application kernel.',
+            GrpcBootloader::class,
+        ));
+
+        $app->kernel->serve();
+    }
+
+    public function grpcDispatcherIsRefusedForAnotherPlugin(): void
+    {
+        $app = Application::boot(Mode::Dispatcher, new FakeHttpDispatcher());
+
+        try {
+            $app->container->get(GrpcDispatcher::class);
+            Assert::fail('The dispatcher of another plugin was accepted.');
+        } catch (\Throwable $e) {
+            while (!$e instanceof DispatcherNotFoundException && $e->getPrevious() !== null) {
+                $e = $e->getPrevious();
+            }
+
+            Assert::instanceOf($e, DispatcherNotFoundException::class);
+            Assert::same($e->getMessage(), 'The Rapira pool serves the `http` dispatcher, not `grpc`.');
+        }
     }
 
     public function httpDispatcherIsRefusedForAnotherPlugin(): void

@@ -17,6 +17,7 @@ final class Kernel extends \Spiral\Framework\Kernel
         NyholmBootloader::class,
         Framework\Http\HttpBootloader::class,
         RapiraBridge\HttpBootloader::class,
+        RapiraBridge\GrpcBootloader::class,
         AppBootloader::class,
     ];
 }

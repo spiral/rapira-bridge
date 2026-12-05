@@ -28,5 +28,18 @@ return new ApplicationConfig(
                 ),
             ),
         ),
+        // A suite of its own: the server config is chosen per suite.
+        new SuiteConfig(
+            name: 'GrpcAcceptance',
+            location: ['tests/GrpcAcceptance'],
+            plugins: SuitePlugins::with(
+                new RunRapiraPlugin(
+                    binary: $rapiraBinary,
+                    workingDirectory: __DIR__ . '/tests/App',
+                    phpVersion: $phpVersion,
+                    config: __DIR__ . '/tests/App/grpc.toml',
+                ),
+            ),
+        ),
     ],
 );

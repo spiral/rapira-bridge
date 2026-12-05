@@ -4,6 +4,9 @@
 # PHP-aware hunk headers in `git diff`.
 *.php diff=php
 
+# Protobuf descriptor sets.
+*.binpb binary
+
 # List-like manifests: concurrent additions to the same list merge instead of conflicting.
 /composer.json merge=union
 

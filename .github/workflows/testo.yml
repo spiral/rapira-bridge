@@ -56,4 +56,4 @@ jobs:
       coverage: none
       # The suite downloads the rapira binary through DLoad: the version registry spares GitHub API calls.
       dload-cache: true
-      run: vendor/bin/testo --suite=Acceptance
+      run: vendor/bin/testo --suite=Acceptance --suite=GrpcAcceptance

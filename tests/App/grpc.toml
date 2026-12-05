@@ -1,0 +1,15 @@
+[grpc]
+listen = "127.0.0.1:50951"
+descriptor_set = "echo.binpb"
+services = ["rapira.test.Echo"]
+reflection = false
+
+[grpc.pool]
+entrypoint = "worker.php"
+mode = "dispatcher"
+# One process, so consecutive calls reach the same worker.
+processes = 1
+
+# The test harness starts the server through this pool and probes it for readiness.
+[http.pool]
+processes = 1

@@ -8,6 +8,7 @@ use Psr\Container\ContainerInterface;
 use Rapira\Dispatcher;
 use Rapira\Mode;
 use Spiral\Boot\DispatcherInterface;
+use Spiral\RapiraBridge\Bootloader\GrpcBootloader;
 use Spiral\RapiraBridge\Bootloader\HttpBootloader;
 use Spiral\RapiraBridge\Exception\DispatcherNotFoundException;
 
@@ -29,6 +30,7 @@ final readonly class FallbackDispatcher implements DispatcherInterface
      * @var array<non-empty-string, class-string> Bootloaders by the name of the dispatcher they serve.
      */
     private const BOOTLOADERS = [
+        'grpc' => GrpcBootloader::class,
         'http' => HttpBootloader::class,
     ];
 

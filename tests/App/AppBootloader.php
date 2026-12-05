@@ -7,6 +7,8 @@ namespace Spiral\RapiraBridge\Tests\App;
 use Psr\Http\Server\RequestHandlerInterface;
 use Spiral\Boot\Bootloader\Bootloader;
 use Spiral\Boot\FinalizerInterface;
+use Spiral\RapiraBridge\Grpc\UnaryCallHandlerInterface;
+use Spiral\RapiraBridge\Tests\App\Grpc\EchoHandler;
 use Spiral\RapiraBridge\Tests\App\Support\Finalizations;
 
 final class AppBootloader extends Bootloader
@@ -16,6 +18,7 @@ final class AppBootloader extends Bootloader
     {
         return [
             RequestHandlerInterface::class => Endpoints::class,
+            UnaryCallHandlerInterface::class => EchoHandler::class,
             Finalizations::class => Finalizations::class,
         ];
     }

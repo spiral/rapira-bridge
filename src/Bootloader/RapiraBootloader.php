@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Spiral\RapiraBridge\Bootloader;
 
 use Rapira\Dispatcher;
+use Rapira\Grpc\GrpcDispatcher;
 use Rapira\Http\HttpDispatcher;
 use Rapira\Mode;
 use Spiral\Boot\AbstractKernel;
@@ -31,9 +32,10 @@ final class RapiraBootloader extends Bootloader
             Mode::class => static fn(): Mode => get_mode(),
             Dispatcher::class => static fn(): Dispatcher => get_dispatcher(),
             HttpDispatcher::class => static function (Dispatcher $dispatcher): HttpDispatcher {
-                return $dispatcher instanceof HttpDispatcher ? $dispatcher : throw new DispatcherNotFoundException(
-                    \sprintf('The Rapira pool serves the `%s` dispatcher, not `http`.', $dispatcher->name()),
-                );
+                return $dispatcher instanceof HttpDispatcher ? $dispatcher : throw self::otherDispatcher($dispatcher, 'http');
+            },
+            GrpcDispatcher::class => static function (Dispatcher $dispatcher): GrpcDispatcher {
+                return $dispatcher instanceof GrpcDispatcher ? $dispatcher : throw self::otherDispatcher($dispatcher, 'grpc');
             },
         ];
     }
@@ -49,5 +51,12 @@ final class RapiraBootloader extends Bootloader
                 $kernel->addDispatcher(FallbackDispatcher::class);
             });
         });
+    }
+
+    private static function otherDispatcher(Dispatcher $dispatcher, string $expected): DispatcherNotFoundException
+    {
+        return new DispatcherNotFoundException(
+            \sprintf('The Rapira pool serves the `%s` dispatcher, not `%s`.', $dispatcher->name(), $expected),
+        );
     }
 }
