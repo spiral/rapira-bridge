@@ -7,10 +7,13 @@ use Testo\Application\Config\ApplicationConfig;
 use Testo\Application\Config\Plugin\SuitePlugins;
 use Testo\Application\Config\SuiteConfig;
 
-// The binary bundles its own PHP: the asset is picked to match the PHP running the tests, and each version
-// gets its own directory, since the plugin downloads only when the binary is missing.
+// The binary bundles its own PHP: the asset is picked to match the PHP running the tests. The plugin downloads
+// only when the binary is missing, so each rapira minor and PHP version gets its own directory.
+// rapira 0.x minors break `tests/App/rapira.toml`, so the release stays on the minor it is written for.
+$rapiraVersion = '0.10';
 $phpVersion = \PHP_MAJOR_VERSION . '.' . \PHP_MINOR_VERSION;
-$rapiraBinary = __DIR__ . "/runtime/bin/php-{$phpVersion}/rapira" . (\DIRECTORY_SEPARATOR === '\\' ? '.exe' : '');
+$rapiraBinary = __DIR__ . "/runtime/bin/rapira-{$rapiraVersion}/php-{$phpVersion}/rapira"
+    . (\DIRECTORY_SEPARATOR === '\\' ? '.exe' : '');
 
 return new ApplicationConfig(
     src: ['src'],
@@ -25,6 +28,7 @@ return new ApplicationConfig(
                     binary: $rapiraBinary,
                     workingDirectory: __DIR__ . '/tests/App',
                     phpVersion: $phpVersion,
+                    version: "^{$rapiraVersion}",
                 ),
             ),
         ),
