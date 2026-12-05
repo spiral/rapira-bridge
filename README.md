@@ -156,6 +156,10 @@ mode = "dispatcher"
   with its status; any other failure is reported and fails it with `INTERNAL` — with the exception message
   outside the production environment. A call the handler leaves unanswered fails with `INTERNAL` too.
 
+> [!WARNING]
+> Spiral treats an unset `APP_ENV` as a local environment, so error details — HTTP error pages and gRPC status
+> messages — reach the clients. Set `APP_ENV=production` wherever the server faces them.
+
 ## Limitations
 
 - Only the dispatcher mode is served. The worker mode is reported as unsupported; the classic mode is a plain
