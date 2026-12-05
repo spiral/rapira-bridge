@@ -1,0 +1,55 @@
+on:
+  pull_request: null
+  push:
+    branches:
+      - '1.x'
+
+name: testo
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    uses: spiral/gh-actions/.github/workflows/testo.yml@master
+    with:
+      os: >-
+        ['ubuntu-latest']
+      php: >-
+        ['8.4', '8.5']
+      dependencies: >-
+        ['lowest', 'highest']
+      run: vendor/bin/testo --suite=Unit --suite=Feature
+      # The acceptance suite runs the application in rapira processes, so only these suites report coverage.
+      codecov: true
+      codecov-php: '8.5'
+      codecov-dependencies: highest
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  tests-windows:
+    uses: spiral/gh-actions/.github/workflows/testo.yml@master
+    with:
+      os: >-
+        ['windows-latest']
+      php: >-
+        ['8.4', '8.5']
+      run: vendor/bin/testo --suite=Unit --suite=Feature
+
+  acceptance:
+    uses: spiral/gh-actions/.github/workflows/testo.yml@master
+    with:
+      os: >-
+        ['ubuntu-latest', 'windows-latest']
+      php: >-
+        ['8.4', '8.5']
+      dependencies: >-
+        ['lowest', 'highest']
+      coverage: none
+      # The suite downloads the rapira binary through DLoad: the version registry spares GitHub API calls.
+      dload-cache: true
+      run: vendor/bin/testo --suite=Acceptance
