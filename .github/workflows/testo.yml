@@ -38,6 +38,8 @@ jobs:
         ['windows-latest']
       php: >-
         ['8.4', '8.5', '8.6']
+      # league/flysystem-local, required by spiral/framework, needs ext-fileinfo, which the Windows PHP build leaves off.
+      extensions: sockets, fileinfo
       coverage: none
       run: vendor/bin/testo --suite=Unit --suite=Feature
 
@@ -50,6 +52,7 @@ jobs:
         ['8.4', '8.5', '8.6']
       dependencies: >-
         ['lowest', 'highest']
+      extensions: sockets, fileinfo
       coverage: none
       # The suite downloads the rapira binary through DLoad: the version registry spares GitHub API calls.
       dload-cache: true
