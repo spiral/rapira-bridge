@@ -7,8 +7,10 @@ use Testo\Application\Config\ApplicationConfig;
 use Testo\Application\Config\Plugin\SuitePlugins;
 use Testo\Application\Config\SuiteConfig;
 
-// The plugin downloads the binary, with its bundled PHP, into `runtime/bin` when it is missing.
-$rapiraBinary = __DIR__ . '/runtime/bin/rapira' . (\DIRECTORY_SEPARATOR === '\\' ? '.exe' : '');
+// The binary bundles its own PHP: the asset is picked to match the PHP running the tests, and each version
+// gets its own directory, since the plugin downloads only when the binary is missing.
+$phpVersion = \PHP_MAJOR_VERSION . '.' . \PHP_MINOR_VERSION;
+$rapiraBinary = __DIR__ . "/runtime/bin/php-{$phpVersion}/rapira" . (\DIRECTORY_SEPARATOR === '\\' ? '.exe' : '');
 
 return new ApplicationConfig(
     src: ['src'],
@@ -19,7 +21,11 @@ return new ApplicationConfig(
             name: 'Acceptance',
             location: ['tests/Acceptance'],
             plugins: SuitePlugins::with(
-                new RunRapiraPlugin(binary: $rapiraBinary, workingDirectory: __DIR__ . '/tests/App'),
+                new RunRapiraPlugin(
+                    binary: $rapiraBinary,
+                    workingDirectory: __DIR__ . '/tests/App',
+                    phpVersion: $phpVersion,
+                ),
             ),
         ),
     ],
