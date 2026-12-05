@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Spiral\RapiraBridge\Tests\Feature\Support;
+
+use Rapira\Dispatcher;
+use Rapira\Mode;
+use Rapira\Sdk\Testing\Double\FakeRuntime;
+use Spiral\Boot\Environment;
+use Spiral\Core\Container;
+use Spiral\Framework\Kernel as SpiralKernel;
+use Spiral\RapiraBridge\Tests\App\Kernel;
+
+/**
+ * Boots a test application in-process against a {@see FakeRuntime}, the way the host would launch it.
+ */
+final readonly class Application
+{
+    private function __construct(
+        public SpiralKernel $kernel,
+        public Container $container,
+    ) {}
+
+    /**
+     * @param array<non-empty-string, string> $env
+     * @param class-string<SpiralKernel> $kernel
+     */
+    public static function boot(
+        Mode $mode,
+        ?Dispatcher $dispatcher = null,
+        array $env = [],
+        string $kernel = Kernel::class,
+    ): self {
+        (new FakeRuntime($mode, $dispatcher))->install();
+
+        $root = \dirname(__DIR__, 2) . '/App';
+        $container = new Container();
+        $app = $kernel::create(
+            directories: [
+                'root' => $root,
+                'app' => $root,
+                'runtime' => \dirname(__DIR__, 3) . '/runtime/app/',
+            ],
+            handleErrors: false,
+            container: $container,
+        );
+        $app->run(new Environment($env));
+
+        return new self($app, $container);
+    }
+}
