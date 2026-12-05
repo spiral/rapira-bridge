@@ -48,8 +48,9 @@ jobs:
     with:
       os: >-
         ['ubuntu-latest', 'windows-latest']
+      # rapira/testing downloads the 0.9 host, which has no PHP 8.6 build.
       php: >-
-        ['8.4', '8.5', '8.6']
+        ['8.4', '8.5']
       dependencies: >-
         ['lowest', 'highest']
       extensions: sockets, fileinfo
