@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Spiral\RapiraBridge\Tests\Feature\Http;
 
+use Psr\Http\Message\ResponseFactoryInterface;
+use Psr\Http\Message\ResponseInterface;
 use Rapira\Http\FormField;
 use Rapira\Http\Multipart;
 use Rapira\Http\UploadedFile;
@@ -12,6 +14,8 @@ use Rapira\Sdk\Testing\Double\FakeRuntime;
 use Rapira\Sdk\Testing\Double\Http\FakeExchange;
 use Rapira\Sdk\Testing\Double\Http\FakeHttpDispatcher;
 use Spiral\Exceptions\ExceptionHandler;
+use Spiral\Exceptions\ExceptionHandlerInterface;
+use Spiral\Exceptions\Verbosity;
 use Spiral\RapiraBridge\Tests\App\Support\Finalizations;
 use Spiral\RapiraBridge\Tests\Feature\Support\Application;
 use Testo\Assert;
@@ -115,9 +119,75 @@ final class DispatcherTest
         $app = $this->serve(new FakeHttpDispatcher($exchange));
 
         Assert::same($exchange->status, 500);
+        Assert::same($exchange->header('content-type'), 'text/plain; charset=utf-8');
         Assert::string($exchange->getBody())->contains('Failure while handling the request');
         Assert::true($exchange->isFinalized());
         Assert::same($app->container->get(Finalizations::class)->count, 1);
+    }
+
+    public function failingRendererLeavesTheErrorResponseBare(): void
+    {
+        $failure = FakeExchange::for('/fail');
+        $next = FakeExchange::for('/hello');
+        $app = Application::boot(Mode::Dispatcher, new FakeHttpDispatcher($failure, $next));
+        $app->container->bindSingleton(ExceptionHandlerInterface::class, new class extends ExceptionHandler {
+            public function render(
+                \Throwable $exception,
+                ?Verbosity $verbosity = Verbosity::BASIC,
+                ?string $format = null,
+            ): string {
+                throw new \LogicException('The renderer failed.');
+            }
+        });
+
+        $app->kernel->serve();
+
+        Assert::same($failure->status, 500);
+        Assert::same($failure->getBody(), '');
+        Assert::same($next->getBody(), 'Hello, world');
+    }
+
+    public function failureThatEscapesStillFinalizesTheRequest(): void
+    {
+        $exchange = FakeExchange::for('/fail');
+        $app = Application::boot(Mode::Dispatcher, new FakeHttpDispatcher($exchange));
+        $app->container->bindSingleton(ResponseFactoryInterface::class, new class implements ResponseFactoryInterface {
+            public function createResponse(int $code = 200, string $reasonPhrase = ''): ResponseInterface
+            {
+                throw new \LogicException('No responses today.');
+            }
+        });
+
+        try {
+            $app->kernel->serve();
+            Assert::fail('The failure was swallowed.');
+        } catch (\LogicException $e) {
+            Assert::same($e->getMessage(), 'No responses today.');
+        }
+
+        Assert::same($app->container->get(Finalizations::class)->count, 1);
+    }
+
+    public function headRequestGetsTheLengthWithoutTheBody(): void
+    {
+        $exchange = FakeExchange::for('/hello', method: 'HEAD');
+
+        $this->serve(new FakeHttpDispatcher($exchange));
+
+        Assert::same($exchange->status, 200);
+        Assert::same($exchange->header('content-length'), '12');
+        Assert::same($exchange->getBody(), '');
+    }
+
+    public function generatorResponseIsStreamed(): void
+    {
+        $exchange = FakeExchange::for('/generator');
+
+        $this->serve(new FakeHttpDispatcher($exchange));
+
+        Assert::same($exchange->status, 200);
+        Assert::same($exchange->getBody(), 'one,two');
+        Assert::true($exchange->isFinalized());
     }
 
     public function failuresAreReported(): void

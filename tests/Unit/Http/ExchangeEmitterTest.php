@@ -7,6 +7,7 @@ namespace Spiral\RapiraBridge\Tests\Unit\Http;
 use Nyholm\Psr7\Response;
 use Nyholm\Psr7\Stream;
 use Rapira\Sdk\Testing\Double\Http\FakeExchange;
+use Spiral\Http\Stream\GeneratorStream;
 use Spiral\RapiraBridge\Http\Internal\ExchangeEmitter;
 use Spiral\RapiraBridge\Tests\App\Support\ScriptedStream;
 use Testo\Assert;
@@ -49,6 +50,145 @@ final class ExchangeEmitterTest
 
         Assert::same($exchange->headers, ['X-After' => ['kept']]);
         Assert::same($exchange->getBody(), 'short');
+    }
+
+    public function bufferSizeMustBePositive(): void
+    {
+        Expect::exception(\InvalidArgumentException::class);
+
+        new ExchangeEmitter(new FakeExchange(), bufferSize: 0);
+    }
+
+    public function headResponseDeclaresTheLengthOfTheBodyItDrops(): void
+    {
+        $exchange = FakeExchange::for('/', method: 'HEAD');
+
+        (new ExchangeEmitter($exchange))->emit(new Response(200, ['X-Test' => 'yes'], 'Hello, world'));
+
+        Assert::same($exchange->headers, ['X-Test' => ['yes'], 'content-length' => ['12']]);
+        Assert::same($exchange->chunks, ['']);
+        Assert::true($exchange->isFinalized());
+    }
+
+    public function headResponseOfALargeBodyIsNotRead(): void
+    {
+        $exchange = FakeExchange::for('/', method: 'head');
+        $body = new ScriptedStream([], new \RuntimeException('The body was read.'), 100);
+
+        (new ExchangeEmitter($exchange, bufferSize: 4))->emit(new Response(200, [], $body));
+
+        Assert::same($exchange->headers, ['content-length' => ['100']]);
+        Assert::same($exchange->chunks, ['']);
+    }
+
+    public function emptyBodilessResponseKeepsTheDeclaredLength(): void
+    {
+        $head = FakeExchange::for('/', method: 'HEAD');
+        $notModified = new FakeExchange();
+        $unreadable = Stream::create('');
+        $unreadable->detach();
+
+        (new ExchangeEmitter($head))->emit(new Response(200, ['Content-Length' => '1234']));
+        (new ExchangeEmitter($notModified))->emit(new Response(304, ['Content-Length' => '99'], $unreadable));
+
+        Assert::same($head->headers, ['content-length' => ['1234']]);
+        Assert::same($notModified->status, 304);
+        Assert::same($notModified->headers, ['content-length' => ['99']]);
+        Assert::same($notModified->chunks, ['']);
+    }
+
+    public function invalidDeclaredLengthIsIgnored(): void
+    {
+        foreach (['invalid', 'x12', '12x', ['5', '5']] as $declared) {
+            $exchange = new FakeExchange();
+
+            (new ExchangeEmitter($exchange))->emit(new Response(304, ['Content-Length' => $declared]));
+
+            Assert::same($exchange->headers, [], \json_encode($declared));
+        }
+    }
+
+    public function overreadStreamCountsAsEmpty(): void
+    {
+        $exchange = FakeExchange::for('/', method: 'HEAD');
+        $body = new ScriptedStream(['abc'], size: 2);
+        $body->read(3);
+
+        (new ExchangeEmitter($exchange))->emit(new Response(200, ['Content-Length' => '7'], $body));
+
+        Assert::same($exchange->headers, ['content-length' => ['7']]);
+    }
+
+    public function bodyOfUnknownSizeKeepsTheDeclaredLength(): void
+    {
+        $exchange = new FakeExchange();
+        $body = new ScriptedStream(['abcdef', 'ghij'], ignoreLength: true);
+
+        (new ExchangeEmitter($exchange, bufferSize: 4))->emit(new Response(200, ['Content-Length' => '8'], $body));
+
+        Assert::same($exchange->headers, ['content-length' => ['8']]);
+        Assert::same($exchange->chunks, ['abcdef', 'gh']);
+        Assert::true($exchange->isFinalized());
+    }
+
+    public function bodyOfUnknownSizeDeclaredEmptyIsNotRead(): void
+    {
+        $exchange = new FakeExchange();
+        $body = new ScriptedStream([], new \RuntimeException('The body was read.'));
+
+        (new ExchangeEmitter($exchange))->emit(new Response(200, ['Content-Length' => '0'], $body));
+
+        Assert::same($exchange->headers, ['content-length' => ['0']]);
+        Assert::same($exchange->chunks, ['']);
+    }
+
+    public function overdeliveringStreamIsCutAtTheDeclaredLength(): void
+    {
+        $exchange = new FakeExchange();
+        $body = new ScriptedStream(['abcdefgh', 'ijkl'], size: 6, ignoreLength: true);
+
+        (new ExchangeEmitter($exchange, bufferSize: 4))->emit(new Response(200, [], $body));
+
+        Assert::same($exchange->headers, ['content-length' => ['6']]);
+        Assert::same($exchange->chunks, ['abcdef']);
+    }
+
+    public function partlyReadStreamDeclaresWhatIsLeft(): void
+    {
+        $exchange = new FakeExchange();
+        $body = new ScriptedStream(['abc', 'defgh'], size: 8);
+        $body->read(3);
+
+        (new ExchangeEmitter($exchange, bufferSize: 4))->emit(new Response(200, [], $body));
+
+        Assert::same($exchange->headers, ['content-length' => ['5']]);
+        Assert::same($exchange->chunks, ['defg', 'h']);
+    }
+
+    public function streamOfUnknownPositionDeclaresNoLength(): void
+    {
+        $exchange = new FakeExchange();
+        $body = new ScriptedStream(['ab'], size: 8, tellFails: true);
+
+        (new ExchangeEmitter($exchange))->emit(new Response(200, [], $body));
+
+        Assert::same($exchange->headers, []);
+        Assert::same($exchange->getBody(), 'ab');
+    }
+
+    public function generatorBodyIsStreamed(): void
+    {
+        $exchange = new FakeExchange();
+        $body = new GeneratorStream((static function (): \Generator {
+            yield 'one';
+            yield 'two';
+        })());
+
+        (new ExchangeEmitter($exchange))->emit(new Response(200, [], $body));
+
+        Assert::same($exchange->headers, []);
+        Assert::same($exchange->getBody(), 'onetwo');
+        Assert::true($exchange->isFinalized());
     }
 
     public function bodyOfExactlyTheBufferSizeGoesOutInOneWrite(): void

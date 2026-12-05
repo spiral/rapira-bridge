@@ -79,25 +79,27 @@ final readonly class Dispatcher implements DispatcherInterface
         }
 
         try {
-            $response = $this->http->handle($this->requestFactory->create($exchange));
-        } catch (\Throwable $e) {
-            $response = $this->errorToResponse($e);
-        }
-
-        $emitter = new ExchangeEmitter($exchange);
-        try {
-            $emitter->emit($response);
-        } catch (WorkDiscardedException) {
-            // The host closed the exchange meanwhile and has already failed it.
-        } catch (\Throwable $e) {
             try {
-                $emitter->emit($this->errorToResponse($e));
-            } catch (\Throwable) {
-                // The head is already out: nothing left to answer with.
+                $response = $this->http->handle($this->requestFactory->create($exchange));
+            } catch (\Throwable $e) {
+                $response = $this->errorToResponse($e);
             }
-        }
 
-        $this->finalizer->finalize(false);
+            $emitter = new ExchangeEmitter($exchange);
+            try {
+                $emitter->emit($response);
+            } catch (WorkDiscardedException) {
+                // The host closed the exchange meanwhile and has already failed it.
+            } catch (\Throwable $e) {
+                try {
+                    $emitter->emit($this->errorToResponse($e));
+                } catch (\Throwable) {
+                    // The head is already out: nothing left to answer with.
+                }
+            }
+        } finally {
+            $this->finalizer->finalize(false);
+        }
     }
 
     private function errorToResponse(\Throwable $e): ResponseInterface
@@ -105,11 +107,19 @@ final readonly class Dispatcher implements DispatcherInterface
         $this->errorHandler->report($e);
 
         $response = $this->responseFactory->createResponse(500);
+        if ($this->environment->isProduction()) {
+            return $response;
+        }
 
-        $this->environment->isProduction() or $response
-            ->getBody()
-            ->write($this->errorHandler->render($e, Verbosity::VERBOSE));
+        try {
+            $details = $this->errorHandler->render($e, Verbosity::VERBOSE);
+        } catch (\Throwable) {
+            // A failing renderer must not take the worker down with the error it was rendering.
+            return $response;
+        }
 
-        return $response;
+        $response->getBody()->write($details);
+
+        return $response->withHeader('Content-Type', 'text/plain; charset=utf-8');
     }
 }

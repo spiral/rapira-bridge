@@ -9,6 +9,7 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UploadedFileInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use Spiral\Http\Stream\GeneratorStream;
 use Spiral\RapiraBridge\Tests\App\Support\ScriptedStream;
 
 use function Rapira\get_mode;
@@ -38,6 +39,10 @@ final class Endpoints implements RequestHandlerInterface
                 ->withHeader('Content-Length', '1000'),
             '/status' => $this->text('', (int) ($query['code'] ?? 200)),
             '/large' => $this->text(\str_repeat('x', (int) ($query['size'] ?? 0))),
+            '/generator' => $this->responses->createResponse()->withBody(new GeneratorStream((static function (): \Generator {
+                yield 'one,';
+                yield 'two';
+            })())),
             '/fail' => throw new \RuntimeException('Failure while handling the request'),
             '/broken-body' => $this->responses->createResponse()->withBody(
                 new ScriptedStream([], new \RuntimeException('Failure while rendering the body'), 10),

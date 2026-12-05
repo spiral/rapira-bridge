@@ -8,21 +8,27 @@ use Psr\Http\Message\StreamInterface;
 
 /**
  * A non-seekable stream that hands out the given chunks one per read, split when longer than the requested
- * length, then fails the next read when {@see $failure} is set.
+ * length unless {@see $ignoreLength} is set, then fails the next read when {@see $failure} is set.
  */
 final class ScriptedStream implements StreamInterface
 {
     /** @var list<string> */
     private array $chunks;
 
+    private int $position = 0;
+
     /**
      * @param list<string> $chunks
      * @param int|null $size What {@see getSize()} reports; null for a stream of unknown length.
+     * @param bool $ignoreLength Hand out whole chunks whatever length is asked for.
+     * @param bool $tellFails Make {@see tell()} throw, as some non-seekable streams do.
      */
     public function __construct(
         array $chunks,
         private readonly ?\Throwable $failure = null,
         private readonly ?int $size = null,
+        private readonly bool $ignoreLength = false,
+        private readonly bool $tellFails = false,
     ) {
         $this->chunks = $chunks;
     }
@@ -41,7 +47,9 @@ final class ScriptedStream implements StreamInterface
 
     public function tell(): int
     {
-        return 0;
+        $this->tellFails and throw new \RuntimeException('Position unknown.');
+
+        return $this->position;
     }
 
     public function eof(): bool
@@ -86,10 +94,12 @@ final class ScriptedStream implements StreamInterface
         }
 
         $chunk = \array_shift($this->chunks);
-        if (\strlen($chunk) > $length) {
+        if (!$this->ignoreLength && \strlen($chunk) > $length) {
             \array_unshift($this->chunks, \substr($chunk, $length));
             $chunk = \substr($chunk, 0, $length);
         }
+
+        $this->position += \strlen($chunk);
 
         return $chunk;
     }

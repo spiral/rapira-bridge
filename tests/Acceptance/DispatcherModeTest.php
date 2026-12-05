@@ -88,6 +88,36 @@ final class DispatcherModeTest
         Assert::same($response->header('content-length'), (string) $size);
     }
 
+    public function answersHeadWithTheLengthOfTheGetBody(): void
+    {
+        $response = Http::request('HEAD', self::url('/hello'));
+
+        Assert::same($response->status, 200);
+        Assert::same($response->header('content-length'), '12');
+        Assert::same($response->body, '');
+    }
+
+    public function streamsBodyOfUnknownLengthChunked(): void
+    {
+        $response = Http::request('GET', self::url('/generator'));
+
+        Assert::same($response->status, 200);
+        Assert::same($response->body, 'one,two');
+        Assert::same($response->header('transfer-encoding'), 'chunked');
+    }
+
+    public function failureAfterTheHeadBreaksTheResponseAndKeepsServing(): void
+    {
+        try {
+            $response = Http::request('GET', self::url('/partial'));
+            Assert::fail(\sprintf('A broken response arrived whole: %d "%s".', $response->status, $response->body));
+        } catch (\RuntimeException $e) {
+            Assert::string($e->getMessage())->contains('/partial');
+        }
+
+        Assert::same(Http::request('GET', self::url('/hello'))->body, 'Hello, world');
+    }
+
     public function returnsHandlerStatus(): void
     {
         Assert::same(Http::request('GET', self::url('/missing'))->status, 404);

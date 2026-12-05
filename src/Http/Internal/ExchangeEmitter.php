@@ -14,6 +14,10 @@ use Rapira\Http\Exchange;
  * A body that fits the buffer goes out in one write together with the head; a larger one, or one of
  * unknown size, is streamed chunk by chunk.
  *
+ * The host enforces a declared `content-length` against the bytes written, so the emitter declares a length
+ * only when it knows the bytes match: the size of the body it writes, or the application's own declaration
+ * when nothing else is known.
+ *
  * @internal
  */
 final readonly class ExchangeEmitter
@@ -26,27 +30,38 @@ final readonly class ExchangeEmitter
     public function __construct(
         private Exchange $exchange,
         private int $bufferSize = self::DEFAULT_BUFFER_SIZE,
-    ) {}
+    ) {
+        /** @psalm-suppress DocblockTypeContradiction The type only promises it. */
+        $bufferSize > 0 or throw new \InvalidArgumentException('The buffer size must be greater than zero.');
+    }
 
     public function emit(ResponseInterface $response): void
     {
         /** @var int<100, 599> $status */
         $status = $response->getStatusCode();
-        $headers = $this->collectHeaders($response);
+        [$headers, $declared] = $this->collectHeaders($response);
         $body = $response->getBody();
+        $readable = $body->isReadable();
+        $size = $readable ? $this->remainingSize($body) : 0;
 
-        if (!$body->isReadable()) {
+        if ($this->isBodiless($status)) {
+            // The host drops the body and keeps the declared length, which must be the one a GET would get.
+            $length = $size === null || $size === 0 ? $declared : $size;
+            $length === null or $headers['content-length'] = [(string) $length];
             $this->exchange->writeHead($status, $headers);
             $this->exchange->writeBody('');
             return;
         }
 
-        $body->isSeekable() and $body->rewind();
+        if (!$readable) {
+            $this->exchange->writeHead($status, $headers);
+            $this->exchange->writeBody('');
+            return;
+        }
 
-        $size = $body->getSize();
         if ($size !== null && $size <= $this->bufferSize) {
             // Read before the head is committed: a body that fails to render leaves the exchange
-            // untouched, and an error response can still take its place.
+            // untouched, and an error response can still take its place. The host computes the length itself.
             $contents = $body->getContents();
             $this->exchange->writeHead($status, $headers);
             $this->exchange->writeBody($contents);
@@ -54,32 +69,31 @@ final readonly class ExchangeEmitter
         }
 
         // Without a declared length a multi-write response falls back to chunked encoding on HTTP/1.1.
-        $size === null or $headers['content-length'] = [(string) $size];
+        $length = $size ?? $declared;
+        $length === null or $headers['content-length'] = [(string) $length];
 
-        /** @var positive-int|null $size Larger than the buffer when known. */
-        $this->stream($status, $headers, $body, $size);
+        $this->stream($status, $headers, $body, $length);
     }
 
     /**
      * Every chunk goes out as soon as it is read, so a slowly produced body reaches the client as it is
-     * produced. A known length ends the response on the last chunk; an unknown one ends it with an empty write,
-     * since a PHP stream reports EOF only after a read past the end.
+     * produced.
      *
      * @param int<100, 599> $status
      * @param array<non-empty-string, list<string>> $headers
-     * @param positive-int|null $size The declared length; nothing past it is written.
+     * @param int<0, max>|null $length The declared length; nothing past it is written.
      */
-    private function stream(int $status, array $headers, StreamInterface $body, ?int $size): void
+    private function stream(int $status, array $headers, StreamInterface $body, ?int $length): void
     {
         // The first chunk is read before the head is committed, so a failure at the start can still be answered.
-        $chunk = $body->eof() ? '' : $this->read($body, $size);
+        $chunk = $length === 0 || $body->eof() ? '' : $this->read($body, $length);
         $this->exchange->writeHead($status, $headers);
-        $size === null or $size -= \strlen($chunk);
+        $length === null or $length -= \strlen($chunk);
 
-        while (($size === null || $size > 0) && !$body->eof()) {
+        while (($length === null || $length > 0) && !$body->eof()) {
             $chunk === '' or $this->exchange->writeBody($chunk, eos: false);
-            $chunk = $this->read($body, $size);
-            $size === null or $size -= \strlen($chunk);
+            $chunk = $this->read($body, $length);
+            $length === null or $length -= \strlen($chunk);
         }
 
         $this->exchange->writeBody($chunk);
@@ -90,29 +104,69 @@ final readonly class ExchangeEmitter
      */
     private function read(StreamInterface $body, ?int $remaining): string
     {
-        return $body->read($remaining === null ? $this->bufferSize : \min($this->bufferSize, $remaining));
+        if ($remaining === null) {
+            return $body->read($this->bufferSize);
+        }
+
+        // PSR-7 reads return "up to" the length, but a stream may hand out more.
+        return \substr($body->read(\min($this->bufferSize, $remaining)), 0, $remaining);
     }
 
     /**
-     * @return array<non-empty-string, list<string>>
+     * The bytes left to read; null when the stream does not know.
+     *
+     * @return int<0, max>|null
+     */
+    private function remainingSize(StreamInterface $body): ?int
+    {
+        $seekable = $body->isSeekable();
+        $seekable and $body->rewind();
+
+        $size = $body->getSize();
+        if ($size === null) {
+            return null;
+        }
+
+        try {
+            // A non-seekable body may have been partly read already, by a middleware for one.
+            return \max(0, $seekable ? $size : $size - $body->tell());
+        } catch (\RuntimeException) {
+            return null;
+        }
+    }
+
+    /**
+     * A response the host sends without a body: to a `HEAD` request, or a `304`.
+     */
+    private function isBodiless(int $status): bool
+    {
+        return $status === 304 || \strcasecmp($this->exchange->getRequest()->method, 'HEAD') === 0;
+    }
+
+    /**
+     * @return array{array<non-empty-string, list<string>>, int<0, max>|null} The headers without
+     *         `content-length`, and the length the application declared, when it is a valid one.
      */
     private function collectHeaders(ResponseInterface $response): array
     {
         $headers = [];
+        $declared = null;
         /**
          * @var non-empty-string $name
          * @var list<string> $values
          */
         foreach ($response->getHeaders() as $name => $values) {
-            // The host enforces a declared `content-length` against the bytes written, so a stale one would
-            // fail the whole response. The emitter declares its own when it knows the length.
-            if (\strtolower($name) === 'content-length') {
+            if (\strtolower($name) !== 'content-length') {
+                $headers[$name] = $values;
                 continue;
             }
 
-            $headers[$name] = $values;
+            if (\count($values) === 1 && \preg_match('/^\d{1,18}$/D', $values[0]) === 1) {
+                $declared = (int) $values[0];
+            }
         }
 
-        return $headers;
+        /** @var int<0, max>|null $declared */
+        return [$headers, $declared];
     }
 }

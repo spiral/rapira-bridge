@@ -14,7 +14,8 @@ final class Http
      */
     public static function request(string $method, string $url, string $body = '', array $headers = []): Response
     {
-        return self::send($url, [
+        // A HEAD response has no body to wait for, which cURL learns from NOBODY alone.
+        return self::send($url, $method === 'HEAD' ? [\CURLOPT_NOBODY => true, \CURLOPT_HTTPHEADER => $headers] : [
             \CURLOPT_CUSTOMREQUEST => $method,
             \CURLOPT_POSTFIELDS => $body,
             \CURLOPT_HTTPHEADER => $headers,
