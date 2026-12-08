@@ -5,12 +5,10 @@ declare(strict_types=1);
 namespace Spiral\RapiraBridge\Tests\Acceptance\Support;
 
 use Testo\Assert;
+use Testo\Skip;
 
 /**
  * What the application answers in the modes that pass the request through the SAPI: classic and worker.
- *
- * The host holds the whole response and computes its length itself, so a body that fails while it renders is
- * still replaced with an error response.
  */
 trait SapiModeTests
 {
@@ -142,11 +140,25 @@ trait SapiModeTests
         Assert::string($response->body)->contains('Failure while rendering the body');
     }
 
+    #[Skip('rapira 0.11 holds the SAPI response until the handler returns: rapira-rs/rapira#428')]
+    public function streamsBodyAsItIsWritten(): void
+    {
+        $response = Http::request('GET', self::url('/slow'));
+
+        Assert::same($response->body, 'first,second');
+        // The second chunk comes a second after the first.
+        Assert::true($response->firstByte < 0.5);
+    }
+
+    #[Skip('rapira 0.11 holds the SAPI response until the handler returns: rapira-rs/rapira#428')]
     public function failureAfterTheBodyStartedCutsTheResponseAndKeepsServing(): void
     {
         $response = Http::request('GET', self::url('/partial'));
 
+        // The head went out with the first chunk, ahead of the failure: no length could be declared.
         Assert::same($response->status, 200);
+        Assert::null($response->header('content-length'));
+        Assert::same($response->header('transfer-encoding'), 'chunked');
         Assert::same($response->body, 'partial');
         Assert::same(Http::request('GET', self::url('/hello'))->body, 'Hello, world');
     }

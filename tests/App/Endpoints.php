@@ -45,6 +45,11 @@ final class Endpoints implements RequestHandlerInterface
                 yield 'one,';
                 yield 'two';
             })())),
+            '/slow' => $this->responses->createResponse()->withBody(new GeneratorStream((static function (): \Generator {
+                yield 'first,';
+                \usleep(1_000_000);
+                yield 'second';
+            })())),
             '/fail' => throw new \RuntimeException('Failure while handling the request'),
             '/broken-body' => $this->responses->createResponse()->withBody(
                 new ScriptedStream([], new \RuntimeException('Failure while rendering the body'), 10),
