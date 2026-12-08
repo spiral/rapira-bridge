@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Spiral\RapiraBridge\Http\Internal;
 
-use Rapira\LogLevel;
 use Rapira\Mode;
 use Rapira\Sdk\Http\SapiRequestFactory;
 use Spiral\Attribute\DispatcherScope;
@@ -13,7 +12,6 @@ use Spiral\Boot\FinalizerInterface;
 use Spiral\Http\Http;
 
 use function Rapira\handle_request;
-use function Rapira\log;
 
 /**
  * Serves HTTP in Rapira {@see Mode::Classic} and {@see Mode::Worker}, where the request arrives through the
@@ -78,21 +76,6 @@ final readonly class SapiDispatcher implements DispatcherInterface
     }
 
     /**
-     * Drops what was printed since the buffer at $level was opened, and tells the host log how much.
-     */
-    private static function discardOutput(int $level): void
-    {
-        // The application may have closed buffers itself, the one of the request too.
-        $output = OutputBuffers::close($level);
-
-        $output === '' or log(
-            \sprintf('Dropped %d bytes printed outside the HTTP response.', \strlen($output)),
-            LogLevel::Warning,
-            ['output' => \substr($output, 0, 1024)],
-        );
-    }
-
-    /**
      * A failure of the application or of its response is answered with an error response. What fails while
      * answering or finalizing is thrown, the status set to a bare `500` while it still can be.
      */
@@ -101,15 +84,10 @@ final readonly class SapiDispatcher implements DispatcherInterface
         $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
         try {
-            // Output printed outside the response would send the head ahead of it and leave `header()` no effect.
-            $level = \ob_get_level();
-            \ob_start();
             try {
                 $response = $this->http->handle($this->requestFactory->create());
             } catch (\Throwable $e) {
                 $response = $this->errors->respond($e);
-            } finally {
-                self::discardOutput($level);
             }
 
             try {

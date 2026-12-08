@@ -6,7 +6,6 @@ namespace Spiral\RapiraBridge\Tests\Feature\Http;
 
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
-use Rapira\LogLevel;
 use Rapira\Mode;
 use Rapira\Sdk\Testing\Double\FakeRuntime;
 use Spiral\Core\Scope;
@@ -195,53 +194,6 @@ final class SapiDispatcherTest
         Application::bootIn($runtime)->kernel->serve();
 
         Assert::same($runtime->outputs, ['']);
-    }
-
-    public function dropsOutputPrintedOutsideTheResponse(): void
-    {
-        $runtime = self::worker()->queue('GET', '/stray');
-
-        Application::bootIn($runtime)->kernel->serve();
-
-        Assert::same($runtime->outputs, ['clean']);
-        Assert::same(\count($runtime->logs), 1);
-        Assert::same($runtime->logs[0]['message'], 'Dropped 5 bytes printed outside the HTTP response.');
-        Assert::same($runtime->logs[0]['level'], LogLevel::Warning);
-        Assert::same($runtime->logs[0]['context'], ['output' => 'stray']);
-    }
-
-    public function dropsOutputOfBuffersTheApplicationLeftOpen(): void
-    {
-        $runtime = self::worker()->queue('GET', '/stray?nested=1');
-        $level = \ob_get_level();
-
-        Application::bootIn($runtime)->kernel->serve();
-
-        Assert::same($runtime->outputs, ['clean']);
-        Assert::same($runtime->logs[0]['context'], ['output' => 'strayinner']);
-        Assert::same(\ob_get_level(), $level);
-    }
-
-    public function servesWhenTheApplicationClosedTheBufferOfTheRequest(): void
-    {
-        $runtime = self::worker()->queue('GET', '/stray?close=1');
-        $level = \ob_get_level();
-
-        Application::bootIn($runtime)->kernel->serve();
-
-        Assert::same($runtime->outputs, ['clean']);
-        Assert::same($runtime->logs, []);
-        Assert::same(\ob_get_level(), $level);
-    }
-
-    public function logsTheStartOfLongOutput(): void
-    {
-        $runtime = self::worker()->queue('GET', '/stray?size=2000');
-
-        Application::bootIn($runtime)->kernel->serve();
-
-        Assert::same($runtime->logs[0]['message'], 'Dropped 2000 bytes printed outside the HTTP response.');
-        Assert::same($runtime->logs[0]['context'], ['output' => \str_repeat('x', 1024)]);
     }
 
     public function restoresTheDefaultContentTypeAfterTheRequest(): void

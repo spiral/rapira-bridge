@@ -114,7 +114,8 @@ rapira serve
   streamed: it is held in memory whole, by PHP and by the host. Serve large or slow bodies in the dispatcher mode.
 - In the worker and classic modes PHP appends `;charset=UTF-8` to a `text/*` content type that names no charset.
 - In the worker and classic modes output printed outside the response, such as a debug `echo` in a middleware,
-  is dropped with a warning in the host log.
+  goes out ahead of it, as under PHP-FPM, and the status and headers of the response are lost. Catching such
+  output is the job of a middleware.
 - With `spiral/sapi-bridge` in the same kernel, keep `HttpBootloader` among the `LOAD` bootloaders, not the app
   ones: `SapiBootloader` adds its dispatcher once `LOAD` has booted, and under Rapira, where `PHP_SAPI` is not
   `cli`, it takes every process it is asked about first.
