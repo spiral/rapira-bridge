@@ -111,24 +111,16 @@ final readonly class SapiEmitter
             ($this->status)($status);
         } catch (\Throwable $e) {
             // Output that went out before the response makes `header()` fail too.
-            while (\ob_get_level() > $level) {
-                \ob_end_clean();
-            }
+            OutputBuffers::close($level);
             // The headers of the failed response must not stick to the one that replaces it.
             // Once the head is out, `header_remove()` only warns.
             ($this->headersSent)() or ($this->clearHeaders)();
             throw $e;
         }
 
-        // A body may leave buffers open or close the emitter's own: their output is part of it, but flushing them
-        // would run their handlers.
-        $output = '';
-        while (\ob_get_level() > $level) {
-            $output = (string) \ob_get_contents() . $output;
-            \ob_end_clean();
-        }
+        // A body may leave buffers open or close the emitter's own: what they hold is part of it.
         /** @psalm-suppress ForbiddenCode The SAPI takes the body as output. */
-        echo $output;
+        echo OutputBuffers::close($level);
     }
 
     private function writeBody(StreamInterface $body): void

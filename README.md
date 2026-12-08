@@ -114,6 +114,9 @@ rapira serve
 - In the worker and classic modes PHP appends `;charset=UTF-8` to a `text/*` content type that names no charset.
 - In the worker and classic modes output printed outside the response, such as a debug `echo` in a middleware,
   is dropped with a warning in the host log.
+- With `spiral/sapi-bridge` in the same kernel, keep `HttpBootloader` among the `LOAD` bootloaders, not the app
+  ones: `SapiBootloader` adds its dispatcher once `LOAD` has booted, and under Rapira, where `PHP_SAPI` is not
+  `cli`, it takes every process it is asked about first.
 - The classic mode is served only under Rapira. Outside it the runtime reports the classic mode too, and the
   process is left to other dispatchers, `spiral/sapi-bridge` under PHP-FPM for one.
 

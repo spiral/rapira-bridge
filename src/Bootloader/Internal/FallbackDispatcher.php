@@ -15,7 +15,8 @@ use Spiral\RapiraBridge\Exception\DispatcherNotFoundException;
  * Answers a Rapira process no other dispatcher took, with a hint instead of the kernel's generic
  * "Unable to locate active dispatcher".
  *
- * {@see Mode::Classic} is left alone: it is a plain SAPI request, and also what a process outside Rapira reports.
+ * {@see Mode::Classic} is taken only under Rapira: a process outside it reports the classic mode too, and belongs
+ * to other dispatchers.
  *
  * @internal
  */
@@ -23,7 +24,7 @@ final readonly class FallbackDispatcher implements DispatcherInterface
 {
     private const BOOTLOADER_ERROR = 'To serve the Rapira `%s` dispatcher, add `%s` to the bootloaders of the application kernel.';
     private const UNSUPPORTED_ERROR = 'The Rapira `%s` dispatcher is not supported by the Spiral bridge.';
-    private const WORKER_ERROR = 'To serve the Rapira worker mode, add `%s` to the bootloaders of the application kernel.';
+    private const SAPI_ERROR = 'To serve the Rapira %s mode, add `%s` to the bootloaders of the application kernel.';
 
     /**
      * @var array<non-empty-string, class-string> Bootloaders by the name of the dispatcher they serve.
@@ -37,9 +38,12 @@ final readonly class FallbackDispatcher implements DispatcherInterface
         private ContainerInterface $container,
     ) {}
 
-    public static function canServe(Mode $mode): bool
+    /**
+     * @param bool|null $extension Whether the Rapira extension is loaded; detected when null.
+     */
+    public static function canServe(Mode $mode, ?bool $extension = null): bool
     {
-        return $mode !== Mode::Classic;
+        return $mode !== Mode::Classic || ($extension ?? \extension_loaded('rapira'));
     }
 
     /**
@@ -48,9 +52,9 @@ final readonly class FallbackDispatcher implements DispatcherInterface
     #[\Override]
     public function serve(): never
     {
-        // The worker mode serves only HTTP requests.
-        $this->mode === Mode::Worker and throw new DispatcherNotFoundException(
-            \sprintf(self::WORKER_ERROR, HttpBootloader::class),
+        // The classic and worker modes serve only HTTP requests.
+        $this->mode === Mode::Dispatcher or throw new DispatcherNotFoundException(
+            \sprintf(self::SAPI_ERROR, \strtolower($this->mode->name), HttpBootloader::class),
         );
 
         /** @var Dispatcher $dispatcher */

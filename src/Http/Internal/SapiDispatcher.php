@@ -80,13 +80,8 @@ final readonly class SapiDispatcher implements DispatcherInterface
      */
     private static function discardOutput(int $level): void
     {
-        // Each buffer is dropped, never flushed: flushing runs its handler, which may set headers, as `ob_gzhandler`
-        // sets `Content-Encoding`. The application may have closed buffers itself, the one of the request too.
-        $output = '';
-        while (\ob_get_level() > $level) {
-            $output = (string) \ob_get_contents() . $output;
-            \ob_end_clean();
-        }
+        // The application may have closed buffers itself, the one of the request too.
+        $output = OutputBuffers::close($level);
 
         $output === '' or log(
             \sprintf('Dropped %d bytes printed outside the HTTP response.', \strlen($output)),
