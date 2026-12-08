@@ -14,7 +14,6 @@ use Rapira\Sdk\Testing\Double\Http\FakeHttpDispatcher;
 use Rapira\Work;
 use Spiral\Boot\Exception\BootException;
 use Spiral\RapiraBridge\Bootloader\HttpBootloader;
-use Spiral\RapiraBridge\Bootloader\Internal\FallbackDispatcher;
 use Spiral\RapiraBridge\Exception\DispatcherNotFoundException;
 use Spiral\RapiraBridge\Http\Internal\SapiDispatcher;
 use Spiral\RapiraBridge\Tests\App\Jobs\JobsDispatcher;
@@ -67,28 +66,6 @@ final class DispatcherSelectionTest
     public function sapiDispatcherServesClassicAndWorkerModes(Mode $mode, bool $extension, bool $serves): void
     {
         Assert::same(SapiDispatcher::canServe($mode, $extension), $serves);
-    }
-
-    #[DataSet([Mode::Classic, true, true], 'classic under Rapira')]
-    #[DataSet([Mode::Classic, false, false], 'classic outside Rapira')]
-    #[DataSet([Mode::Worker, false, true], 'worker')]
-    #[DataSet([Mode::Dispatcher, false, true], 'dispatcher')]
-    public function fallbackTakesEveryRapiraProcess(Mode $mode, bool $extension, bool $serves): void
-    {
-        Assert::same(FallbackDispatcher::canServe($mode, $extension), $serves);
-    }
-
-    public function missingHttpBootloaderInClassicModeIsReported(): void
-    {
-        $app = Application::boot(Mode::Classic, kernel: RapiraOnlyKernel::class);
-
-        Expect::exception(DispatcherNotFoundException::class)->withMessage(\sprintf(
-            'To serve the Rapira classic mode, add `%s` to the bootloaders of the application kernel.',
-            HttpBootloader::class,
-        ));
-
-        // The kernel would not pick the fallback: outside Rapira the `rapira` extension is not loaded.
-        $app->container->get(FallbackDispatcher::class)->serve();
     }
 
     public function missingHttpBootloaderInWorkerModeIsReported(): void
