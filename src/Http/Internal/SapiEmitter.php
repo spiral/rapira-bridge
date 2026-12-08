@@ -27,21 +27,35 @@ final readonly class SapiEmitter
     /** @var \Closure(string, bool): mixed */
     private \Closure $header;
 
+    /** @var \Closure(): mixed */
+    private \Closure $clearHeaders;
+
+    /** @var \Closure(): bool */
+    private \Closure $headersSent;
+
     /**
+     * The closures stand in for the SAPI functions, which the CLI SAPI ignores: a test sees the head only
+     * through closures of its own.
+     *
      * @param positive-int $bufferSize Bytes per body read.
      * @param null|\Closure(int): mixed $status Sets the status; {@see \http_response_code()} by default.
-     * @param null|\Closure(string, bool): mixed $header Sets a header; {@see \header()} by default. The CLI
-     *        SAPI drops both, so a test sees them only through its own closures.
+     * @param null|\Closure(string, bool): mixed $header Sets a header; {@see \header()} by default.
+     * @param null|\Closure(): mixed $clearHeaders Removes the headers set so far; {@see \header_remove()} by default.
+     * @param null|\Closure(): bool $headersSent Whether the head went out; {@see \headers_sent()} by default.
      */
     public function __construct(
         private int $bufferSize = self::DEFAULT_BUFFER_SIZE,
         ?\Closure $status = null,
         ?\Closure $header = null,
+        ?\Closure $clearHeaders = null,
+        ?\Closure $headersSent = null,
     ) {
         /** @psalm-suppress DocblockTypeContradiction The type only promises it. */
         $bufferSize > 0 or throw new \InvalidArgumentException('The buffer size must be greater than zero.');
         $this->status = $status ?? \http_response_code(...);
         $this->header = $header ?? \header(...);
+        $this->clearHeaders = $clearHeaders ?? \header_remove(...);
+        $this->headersSent = $headersSent ?? \headers_sent(...);
     }
 
     /**
@@ -90,7 +104,8 @@ final readonly class SapiEmitter
                 \ob_end_clean();
             }
             // The headers of the failed response must not stick to the one that replaces it.
-            \headers_sent() or \header_remove();
+            // Once the head is out, `header_remove()` only warns.
+            ($this->headersSent)() or ($this->clearHeaders)();
             throw $e;
         }
 

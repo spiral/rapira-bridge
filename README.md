@@ -110,7 +110,10 @@ rapira serve
 ## Limitations
 
 - In the worker and classic modes the host sends the response once the request is served, so a body is not
-  streamed: it is held in memory whole. Serve large or slow bodies in the dispatcher mode.
+  streamed: it is held in memory whole, by PHP and by the host. Serve large or slow bodies in the dispatcher mode.
+- In the worker and classic modes PHP appends `;charset=UTF-8` to a `text/*` content type that names no charset.
+- In the worker and classic modes output printed outside the response, such as a debug `echo` in a middleware,
+  is dropped with a warning in the host log.
 - The classic mode is served only under Rapira. Outside it the runtime reports the classic mode too, and the
   process is left to other dispatchers, `spiral/sapi-bridge` under PHP-FPM for one.
 

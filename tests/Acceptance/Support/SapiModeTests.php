@@ -81,6 +81,15 @@ trait SapiModeTests
         Assert::same($post->status, 202);
     }
 
+    public function keepsOutputPrintedOutsideTheResponseOutOfIt(): void
+    {
+        $response = Http::request('GET', self::url('/stray'));
+
+        Assert::same($response->status, 201);
+        Assert::same($response->header('x-probe'), 'kept');
+        Assert::same($response->body, 'clean');
+    }
+
     public function sendsNoContentTypeTheResponseLacks(): void
     {
         $response = Http::request('GET', self::url('/untyped'));

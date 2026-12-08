@@ -171,16 +171,25 @@ final class SapiEmitterTest
         Assert::same($this->headers, []);
     }
 
-    public function failingHeaderLeavesNoBodyBehind(): void
+    #[DataSet([false, 1], 'head not sent')]
+    #[DataSet([true, 0], 'head already sent')]
+    public function failingHeaderLeavesNothingBehind(bool $headersSent, int $clears): void
     {
-        $emitter = new SapiEmitter(header: static function (): never {
-            throw new \ErrorException('Cannot modify header information - headers already sent');
-        });
+        $cleared = 0;
+        $emitter = new SapiEmitter(
+            header: static function (string $header): void {
+                $header === 'X-Bad: value' and throw new \ErrorException('Header may not contain more than a single header');
+            },
+            clearHeaders: static function () use (&$cleared): void {
+                ++$cleared;
+            },
+            headersSent: static fn(): bool => $headersSent,
+        );
         $level = \ob_get_level();
 
         \ob_start();
         try {
-            $emitter->emit(new Response(200, ['X-Test' => 'yes'], 'body'), 'GET');
+            $emitter->emit(new Response(200, ['X-Good' => 'yes', 'X-Bad' => 'value'], 'body'), 'GET');
             Assert::fail('The failure was swallowed.');
         } catch (\ErrorException) {
             Assert::same(\ob_get_level(), $level + 1);
@@ -188,6 +197,24 @@ final class SapiEmitterTest
         } finally {
             \ob_end_clean();
         }
+
+        // The header set before the failure must not stick to the error response; once the head is out, it cannot go.
+        Assert::same($cleared, $clears);
+    }
+
+    public function headResponseDropsDeclaredLengthWithTrailingNewline(): void
+    {
+        // A PSR-7 implementation refuses such a value, so the response hands it out past the validation.
+        $response = new class(200) extends Response {
+            public function getHeaders(): array
+            {
+                return ['Content-Length' => ["12\n"]];
+            }
+        };
+
+        $this->emit($response, 'HEAD');
+
+        Assert::same($this->headers, []);
     }
 
     public function interimStatusIsRefusedBeforeAnythingIsWritten(): void

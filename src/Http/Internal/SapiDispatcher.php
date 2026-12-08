@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Spiral\RapiraBridge\Http\Internal;
 
+use Rapira\LogLevel;
 use Rapira\Mode;
 use Rapira\Sdk\Http\SapiRequestFactory;
 use Spiral\Attribute\DispatcherScope;
@@ -12,6 +13,7 @@ use Spiral\Boot\FinalizerInterface;
 use Spiral\Http\Http;
 
 use function Rapira\handle_request;
+use function Rapira\log;
 
 /**
  * Serves HTTP in Rapira {@see Mode::Classic} and {@see Mode::Worker}, where the request arrives through the
@@ -59,6 +61,24 @@ final readonly class SapiDispatcher implements DispatcherInterface
     }
 
     /**
+     * Drops what was printed since the buffer at $level was opened, and tells the host log how much.
+     */
+    private static function discardOutput(int $level): void
+    {
+        // Buffers the application left open hand their output down to the one opened for the request.
+        while (\ob_get_level() > $level + 1) {
+            \ob_end_flush();
+        }
+        $output = (string) \ob_get_clean();
+
+        $output === '' or log(
+            \sprintf('Dropped %d bytes printed outside the HTTP response.', \strlen($output)),
+            LogLevel::Warning,
+            ['output' => \substr($output, 0, 1024)],
+        );
+    }
+
+    /**
      * A failure of the application or of its response is answered with an error response. What fails while
      * reporting, answering or finalizing is thrown: in the worker mode that is a fatal error, and the host
      * replaces the worker, whose state can no longer be trusted.
@@ -68,10 +88,15 @@ final readonly class SapiDispatcher implements DispatcherInterface
         $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
         try {
+            // Output printed outside the response would send the head ahead of it and leave `header()` no effect.
+            $level = \ob_get_level();
+            \ob_start();
             try {
                 $response = $this->http->handle($this->requestFactory->create());
             } catch (\Throwable $e) {
                 $response = $this->errors->respond($e);
+            } finally {
+                self::discardOutput($level);
             }
 
             try {
@@ -84,6 +109,8 @@ final readonly class SapiDispatcher implements DispatcherInterface
             // The client gets the response now, not after the application is finalized.
             \rapira_finish_request();
         } finally {
+            // The emitter clears it for a response without a type; the next request starts from the default.
+            \ini_restore('default_mimetype');
             $this->finalizer->finalize(false);
         }
 
