@@ -1,7 +1,9 @@
 {
     "$schema": "vendor-bin/infection/vendor/infection/infection/resources/schema.json",
     "source": {
-        "directories": ["src"]
+        "directories": ["src"],
+        // The SAPI of the process: the CLI SAPI the tests run under ignores every call, the acceptance suite covers it.
+        "excludes": ["Http/Internal/NativeSapi.php"]
     },
     "testFramework": "testo",
     // The acceptance suite runs the application in rapira processes, which report no coverage.
@@ -24,13 +26,9 @@
         "FalseValue": {
             "ignore": ["Spiral\\RapiraBridge\\Http\\Internal\\SapiDispatcher::serve"]
         },
-        // In `emit()` the declared length ends up interpolated into the header line, where an int reads the same;
-        // in `close()` `ob_get_contents()` returns false only without a buffer, and the loop runs only over open ones.
+        // The length ends up interpolated into the header line, where an int reads the same.
         "CastString": {
-            "ignore": [
-                "Spiral\\RapiraBridge\\Http\\Internal\\SapiEmitter::emit",
-                "Spiral\\RapiraBridge\\Http\\Internal\\OutputBuffers::close"
-            ]
+            "ignore": ["Spiral\\RapiraBridge\\Http\\Internal\\SapiEmitter::write"]
         }
     }
 }

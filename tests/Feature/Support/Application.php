@@ -10,7 +10,9 @@ use Rapira\Sdk\Testing\Double\FakeRuntime;
 use Spiral\Boot\Environment;
 use Spiral\Core\Container;
 use Spiral\Framework\Kernel as SpiralKernel;
+use Spiral\RapiraBridge\Http\Internal\Sapi;
 use Spiral\RapiraBridge\Tests\App\Kernel;
+use Spiral\RapiraBridge\Tests\App\Support\RecordingSapi;
 
 /**
  * Boots a test application in-process against a {@see FakeRuntime}, the way the host would launch it.
@@ -20,6 +22,7 @@ final readonly class Application
     private function __construct(
         public SpiralKernel $kernel,
         public Container $container,
+        public RecordingSapi $sapi,
     ) {}
 
     /**
@@ -59,6 +62,10 @@ final readonly class Application
         );
         $app->run(new Environment($env));
 
-        return new self($app, $container);
+        // The CLI SAPI ignores the head and has sent it long before, with the output of the test run.
+        $sapi = new RecordingSapi(echo: true);
+        $container->bindSingleton(Sapi::class, $sapi);
+
+        return new self($app, $container, $sapi);
     }
 }

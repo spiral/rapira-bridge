@@ -14,6 +14,8 @@ use Spiral\Boot\Bootloader\Bootloader;
 use Spiral\Boot\KernelInterface;
 use Spiral\Bootloader\Http\HttpBootloader as BaseHttpBootloader;
 use Spiral\RapiraBridge\Http\Internal\Dispatcher;
+use Spiral\RapiraBridge\Http\Internal\NativeSapi;
+use Spiral\RapiraBridge\Http\Internal\Sapi;
 use Spiral\RapiraBridge\Http\Internal\SapiDispatcher;
 
 /**
@@ -47,6 +49,7 @@ final class HttpBootloader extends Bootloader
                 UploadedFileFactoryInterface $uploads,
                 StreamFactoryInterface $streams,
             ): SapiRequestFactory => new SapiRequestFactory($requests, $uris, $uploads, $streams),
+            Sapi::class => NativeSapi::class,
         ];
     }
 

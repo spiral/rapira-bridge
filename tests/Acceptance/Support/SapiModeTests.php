@@ -134,12 +134,20 @@ trait SapiModeTests
         Assert::same($next->body, 'Hello, world');
     }
 
-    public function replacesPartlyRenderedBodyWithTheErrorResponse(): void
+    public function replacesBodyThatFailsBeforeTheHeadWithTheErrorResponse(): void
+    {
+        $response = Http::request('GET', self::url('/broken-body'));
+
+        Assert::same($response->status, 500);
+        Assert::string($response->body)->contains('Failure while rendering the body');
+    }
+
+    public function failureAfterTheBodyStartedCutsTheResponseAndKeepsServing(): void
     {
         $response = Http::request('GET', self::url('/partial'));
 
-        Assert::same($response->status, 500);
-        Assert::string($response->body)->contains('Failure after the head went out');
+        Assert::same($response->status, 200);
+        Assert::same($response->body, 'partial');
         Assert::same(Http::request('GET', self::url('/hello'))->body, 'Hello, world');
     }
 

@@ -11,7 +11,6 @@ use Rapira\Sdk\Testing\Double\FakeRuntime;
 use Spiral\Core\Scope;
 use Spiral\Exceptions\ExceptionHandler;
 use Spiral\RapiraBridge\Http\Internal\SapiDispatcher;
-use Spiral\RapiraBridge\Http\Internal\SapiEmitter;
 use Spiral\RapiraBridge\Tests\App\Support\Finalizations;
 use Spiral\RapiraBridge\Tests\Feature\Support\Application;
 use Testo\Assert;
@@ -20,7 +19,7 @@ use Testo\Test;
 
 /**
  * The application in the worker and classic modes, where the request comes from the superglobals and the
- * response leaves through the SAPI. PHP drops headers in the CLI, so only the bodies are checked here.
+ * response leaves through the SAPI, recorded by {@see Application::$sapi}.
  */
 #[Test]
 final class SapiDispatcherTest
@@ -81,14 +80,35 @@ final class SapiDispatcherTest
         Assert::same($app->container->get(Finalizations::class)->count, 2);
     }
 
-    public function replacesPartlyRenderedBodyWithTheErrorResponse(): void
+    public function replacesBodyThatFailsBeforeTheHeadWithTheErrorResponse(): void
     {
-        $runtime = self::worker()->queue('GET', '/partial');
+        $runtime = self::worker()->queue('GET', '/broken-body');
 
-        Application::bootIn($runtime)->kernel->serve();
+        $app = Application::bootIn($runtime);
+        $app->kernel->serve();
 
-        Assert::false(\str_starts_with($runtime->outputs[0], 'partial'));
-        Assert::string($runtime->outputs[0])->contains('Failure after the head went out');
+        Assert::string($runtime->outputs[0])->contains('Failure while rendering the body');
+        Assert::same($app->sapi->statuses, [500]);
+    }
+
+    public function failureAfterTheBodyStartedCutsTheResponseAndKeepsServing(): void
+    {
+        $runtime = self::worker()
+            ->queue('GET', '/partial')
+            ->queue('GET', '/hello');
+        $app = Application::bootIn($runtime);
+        $reported = [];
+        $app->container->get(ExceptionHandler::class)->addReporter(
+            static function (\Throwable $e) use (&$reported): void {
+                $reported[] = $e->getMessage();
+            },
+        );
+
+        $app->kernel->serve();
+
+        Assert::same($runtime->outputs, ['partial', 'Hello, world']);
+        Assert::same($app->sapi->statuses, [200, 200]);
+        Assert::same($reported, ['Failure after the head went out']);
     }
 
     public function failureThatEscapesFinalizesTheRequestAndEndsTheWorker(): void
@@ -104,15 +124,6 @@ final class SapiDispatcherTest
             }
         });
 
-        $statuses = [];
-        $app->container->bindSingleton(SapiEmitter::class, new SapiEmitter(
-            status: static function (int $status) use (&$statuses): void {
-                $statuses[] = $status;
-            },
-            headersSent: static fn(): bool => false,
-        ));
-        $level = \ob_get_level();
-
         // Not `Assert::fail()` inside the `try`: Testo's own failure is a `LogicException` too.
         $failure = null;
         try {
@@ -123,16 +134,14 @@ final class SapiDispatcherTest
         Assert::same($failure?->getMessage(), 'No responses today.');
 
         Assert::same($app->container->get(Finalizations::class)->count, 1);
-        // The buffer opened for the request is closed on the way out.
-        Assert::same(\ob_get_level(), $level);
-        Assert::same($statuses, [500]);
+        Assert::same($app->sapi->statuses, [500]);
         // The host would hand the failure to the exception handler and go on serving with this state.
         Assert::same($runtime->servedRequests, 1);
     }
 
     public function failingErrorResponseOfFailedBodyIsAnsweredWithBareServerError(): void
     {
-        $runtime = self::worker()->queue('GET', '/partial');
+        $runtime = self::worker()->queue('GET', '/broken-body');
         $app = Application::bootIn($runtime);
         $responses = $app->container->get(ResponseFactoryInterface::class);
         // The application gets its response; the error response for its failing body cannot be built.
@@ -148,13 +157,6 @@ final class SapiDispatcherTest
                 return $this->responses->createResponse($code, $reasonPhrase);
             }
         });
-        $statuses = [];
-        $app->container->bindSingleton(SapiEmitter::class, new SapiEmitter(
-            status: static function (int $status) use (&$statuses): void {
-                $statuses[] = $status;
-            },
-            headersSent: static fn(): bool => false,
-        ));
         $reported = [];
         $app->container->get(ExceptionHandler::class)->addReporter(
             static function (\Throwable $e) use (&$reported): void {
@@ -164,9 +166,9 @@ final class SapiDispatcherTest
 
         $app->kernel->serve();
 
-        Assert::same($statuses, [500]);
+        Assert::same($app->sapi->statuses, [500]);
         Assert::same($runtime->outputs, ['']);
-        Assert::same($reported, ['Failure after the head went out', 'No error responses today.']);
+        Assert::same($reported, ['Failure while rendering the body', 'No error responses today.']);
     }
 
     public function hidesErrorDetailsInProduction(): void

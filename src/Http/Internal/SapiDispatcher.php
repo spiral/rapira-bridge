@@ -93,8 +93,10 @@ final readonly class SapiDispatcher implements DispatcherInterface
             try {
                 $this->emitter->emit($response, $method);
             } catch (\Throwable $e) {
-                // The failed response left nothing behind, so the error response takes its place whole.
-                $this->emitError($e, $method);
+                // Nothing can replace a response whose head is out: the client gets it cut short.
+                $this->emitter->isCommitted()
+                    ? $this->errors->report($e)
+                    : $this->emitError($e, $method);
             }
 
             // The client gets the response now, not after the application is finalized.

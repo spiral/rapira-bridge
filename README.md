@@ -100,18 +100,18 @@ rapira serve
   - In the dispatcher mode the request comes from an exchange, and the response is written back into it: a
     small body in one write, a large one streamed in chunks.
   - In the worker and classic modes the request comes from the superglobals, and the response leaves through
-    `header()` and `echo`. The client gets it before the application is finalized.
+    `header()` and `echo`: a small body in one write, a large one, or one of unknown size, streamed in chunks,
+    each flushed at once. The client gets the response before the application is finalized.
 - Requests are served one at a time, and the application is finalized after each of them.
-- A failure in the handler or in the response body is reported to the exception handler and answered with
-  `500` — with the error details outside the production environment. In the dispatcher mode a failure after
-  the head went out leaves the response unfinished, and the host breaks the connection.
+- A failure in the handler, or in the response body before the head went out, is reported to the exception
+  handler and answered with `500` — with the error details outside the production environment. A failure after
+  the head went out is only reported: in the dispatcher mode the host breaks the connection, in the worker and
+  classic modes the response ends where the body failed.
 - A response to `HEAD` declares the length of the body a `GET` would get, without sending it — when the body
   knows its size or the application declared `Content-Length`.
 
 ## Limitations
 
-- In the worker and classic modes the host sends the response once the request is served, so a body is not
-  streamed: it is held in memory whole, by PHP and by the host. Serve large or slow bodies in the dispatcher mode.
 - In the worker and classic modes PHP appends `;charset=UTF-8` to a `text/*` content type that names no charset.
 - In the worker and classic modes output printed outside the response, such as a debug `echo` in a middleware,
   goes out ahead of it, as under PHP-FPM, and the status and headers of the response are lost. Catching such

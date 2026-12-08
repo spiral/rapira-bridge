@@ -9,6 +9,7 @@ use Nyholm\Psr7\Stream;
 use Psr\Http\Message\ResponseInterface;
 use Spiral\Http\Stream\GeneratorStream;
 use Spiral\RapiraBridge\Http\Internal\SapiEmitter;
+use Spiral\RapiraBridge\Tests\App\Support\RecordingSapi;
 use Spiral\RapiraBridge\Tests\App\Support\ScriptedStream;
 use Testo\Assert;
 use Testo\Data\DataSet;
@@ -18,39 +19,31 @@ use Testo\Test;
 #[Test]
 final class SapiEmitterTest
 {
-    private ?int $status = null;
-
-    /** How many headers were set when the status was. */
-    private ?int $headersBeforeStatus = null;
-
-    /** @var list<array{string, bool}> */
-    private array $headers = [];
-
     public function writesStatusHeadersAndBody(): void
     {
-        $output = $this->emit(new Response(201, [
+        $sapi = self::emit(new Response(201, [
             'X-Custom' => ['a', 'b'],
             'Set-Cookie' => ['first=1', 'second=2'],
             'Content-Type' => 'text/plain',
         ], 'created'));
 
-        Assert::same($this->status, 201);
-        Assert::same($this->headers, [
+        Assert::same($sapi->statuses, [201]);
+        Assert::same($sapi->headers, [
             ['X-Custom: a', true],
             ['X-Custom: b', false],
             ['Set-Cookie: first=1', false],
             ['Set-Cookie: second=2', false],
             ['Content-Type: text/plain', true],
         ]);
-        Assert::same($output, 'created');
+        Assert::same($sapi->chunks, ['created']);
     }
 
     public function setsTheStatusAfterTheHeaders(): void
     {
-        $this->emit(new Response(202, ['Location' => '/jobs/1']));
+        $sapi = self::emit(new Response(202, ['Location' => '/jobs/1']));
 
-        Assert::same($this->status, 202);
-        Assert::same($this->headersBeforeStatus, 1);
+        Assert::same($sapi->statuses, [202]);
+        Assert::same($sapi->headersBeforeStatus, 1);
     }
 
     public function dropsTheDefaultContentTypeOfPhpWhenTheResponseHasNone(): void
@@ -58,40 +51,75 @@ final class SapiEmitterTest
         // Other tests emit untyped responses too, so the setting starts from a known value.
         $default = \ini_set('default_mimetype', 'text/html');
         try {
-            $this->emit(new Response(200, ['Content-Type' => 'text/plain']));
+            self::emit(new Response(200, ['Content-Type' => 'text/plain']));
             Assert::same(\ini_get('default_mimetype'), 'text/html');
 
-            $this->emit(new Response(204));
+            self::emit(new Response(204));
             Assert::same(\ini_get('default_mimetype'), '');
         } finally {
             \ini_set('default_mimetype', (string) $default);
         }
     }
 
-    public function leavesTheLengthToTheHost(): void
+    public function smallBodyGoesOutInOneWriteWithoutDeclaredLength(): void
     {
-        $output = $this->emit(new Response(200, ['Content-Length' => '100', 'X-After' => 'kept'], 'short'));
+        $sapi = self::emit(new Response(200, ['Content-Length' => '100', 'X-After' => 'kept'], 'short'));
 
-        Assert::same($this->headers, [['X-After: kept', true]]);
-        Assert::same($output, 'short');
+        Assert::same($sapi->headers, [['X-After: kept', true]]);
+        Assert::same($sapi->chunks, ['short']);
     }
 
-    public function readsTheBodyFromTheStartInChunks(): void
+    public function bodyFillingTheBufferExactlyIsStillSmall(): void
+    {
+        $sapi = self::emit(new Response(200, [], 'exactly8'), bufferSize: 8);
+
+        Assert::same($sapi->headers, []);
+        Assert::same($sapi->chunks, ['exactly8']);
+    }
+
+    public function largeBodyIsStreamedFromTheStartWithItsLength(): void
     {
         $body = Stream::create('whole body');
         $body->seek(6);
 
-        $output = $this->emit(new Response(200, [], $body), bufferSize: 3);
+        $sapi = self::emit(new Response(200, [], $body), bufferSize: 3);
 
-        Assert::same($output, 'whole body');
+        Assert::same($sapi->headers, [['Content-Length: 10', true]]);
+        Assert::same($sapi->chunks, ['who', 'le ', 'bod', 'y']);
+    }
+
+    public function bodyOfUnknownSizeIsStreamedWithoutLength(): void
+    {
+        $body = new GeneratorStream((static function (): \Generator {
+            yield '';
+            yield 'one,';
+            yield 'two';
+        })());
+
+        $sapi = self::emit(new Response(200, [], $body));
+
+        Assert::same($sapi->headers, []);
+        Assert::same($sapi->chunks, ['one,', 'two']);
+    }
+
+    public function emptyBodyOfUnknownSizeWritesNothing(): void
+    {
+        $body = new GeneratorStream((static function (): \Generator {
+            yield from [];
+        })());
+
+        $sapi = self::emit(new Response(200, [], $body));
+
+        Assert::same($sapi->statuses, [200]);
+        Assert::same($sapi->chunks, []);
     }
 
     public function headResponseDeclaresTheLengthOfTheBodyItDrops(): void
     {
-        $output = $this->emit(new Response(200, ['X-Test' => 'yes'], 'Hello, world'), 'HEAD');
+        $sapi = self::emit(new Response(200, ['X-Test' => 'yes'], 'Hello, world'), 'HEAD');
 
-        Assert::same($this->headers, [['X-Test: yes', true], ['Content-Length: 12', true]]);
-        Assert::same($output, '');
+        Assert::same($sapi->headers, [['X-Test: yes', true], ['Content-Length: 12', true]]);
+        Assert::same($sapi->chunks, []);
     }
 
     #[DataSet([''], 'empty body')]
@@ -100,10 +128,10 @@ final class SapiEmitterTest
     {
         $body = $contents === null ? new ScriptedStream(['Hello, world']) : Stream::create($contents);
 
-        $output = $this->emit(new Response(200, ['Content-Length' => '12'], $body), 'HEAD');
+        $sapi = self::emit(new Response(200, ['Content-Length' => '12'], $body), 'HEAD');
 
-        Assert::same($this->headers, [['Content-Length: 12', true]]);
-        Assert::same($output, '');
+        Assert::same($sapi->headers, [['Content-Length: 12', true]]);
+        Assert::same($sapi->chunks, []);
     }
 
     public function headResponseOfUnreadableBodyKeepsTheDeclaredLength(): void
@@ -111,151 +139,18 @@ final class SapiEmitterTest
         $body = Stream::create('hidden');
         $body->detach();
 
-        $this->emit(new Response(200, ['Content-Length' => '12'], $body), 'HEAD');
+        $sapi = self::emit(new Response(200, ['Content-Length' => '12'], $body), 'HEAD');
 
-        Assert::same($this->headers, [['Content-Length: 12', true]]);
+        Assert::same($sapi->headers, [['Content-Length: 12', true]]);
     }
 
     #[DataSet(['-12'], 'negative')]
     #[DataSet(['twelve'], 'not a number')]
     public function headResponseDropsInvalidDeclaredLength(string $declared): void
     {
-        $this->emit(new Response(200, ['Content-Length' => $declared]), 'HEAD');
+        $sapi = self::emit(new Response(200, ['Content-Length' => $declared]), 'HEAD');
 
-        Assert::same($this->headers, []);
-    }
-
-    public function lowercaseHeadIsAnotherMethod(): void
-    {
-        $output = $this->emit(new Response(200, [], 'body'), 'head');
-
-        Assert::same($this->headers, []);
-        Assert::same($output, 'body');
-    }
-
-    #[DataSet([204])]
-    #[DataSet([304])]
-    public function bodilessStatusDropsTheBody(int $status): void
-    {
-        $output = $this->emit(new Response($status, [], 'dropped'));
-
-        Assert::same($this->status, $status);
-        Assert::same($output, '');
-    }
-
-    public function unreadableBodyLeavesTheResponseEmpty(): void
-    {
-        $body = Stream::create('hidden');
-        $body->detach();
-
-        $output = $this->emit(new Response(404, ['X-Test' => 'yes'], $body));
-
-        Assert::same($this->status, 404);
-        Assert::same($this->headers, [['X-Test: yes', true]]);
-        Assert::same($output, '');
-    }
-
-    public function failingBodyLeavesNothingBehind(): void
-    {
-        $body = new ScriptedStream(['partial'], new \RuntimeException('Failure while rendering the body'));
-        $level = \ob_get_level();
-
-        try {
-            $this->emit(new Response(200, ['X-Test' => 'yes'], $body));
-            Assert::fail('The failure was swallowed.');
-        } catch (\RuntimeException $e) {
-            Assert::same($e->getMessage(), 'Failure while rendering the body');
-        }
-
-        Assert::same(\ob_get_level(), $level);
-        Assert::null($this->status);
-        Assert::same($this->headers, []);
-    }
-
-    #[DataSet([false, 1], 'head not sent')]
-    #[DataSet([true, 0], 'head already sent')]
-    public function failingHeaderLeavesNothingBehind(bool $headersSent, int $clears): void
-    {
-        $cleared = 0;
-        $emitter = new SapiEmitter(
-            header: static function (string $header): void {
-                $header === 'X-Bad: value' and throw new \ErrorException('Header may not contain more than a single header');
-            },
-            clearHeaders: static function () use (&$cleared): void {
-                ++$cleared;
-            },
-            headersSent: static fn(): bool => $headersSent,
-        );
-        $level = \ob_get_level();
-
-        \ob_start();
-        try {
-            $emitter->emit(new Response(200, ['X-Good' => 'yes', 'X-Bad' => 'value'], 'body'), 'GET');
-            Assert::fail('The failure was swallowed.');
-        } catch (\ErrorException) {
-            Assert::same(\ob_get_level(), $level + 1);
-            Assert::same(\ob_get_contents(), '');
-        } finally {
-            \ob_end_clean();
-        }
-
-        // The header set before the failure must not stick to the error response; once the head is out, it cannot go.
-        Assert::same($cleared, $clears);
-    }
-
-    #[DataSet([false, [500]], 'head not sent')]
-    #[DataSet([true, []], 'head already sent')]
-    public function failSetsBareServerErrorWhileItCan(bool $headersSent, array $statuses): void
-    {
-        $set = [];
-        $emitter = new SapiEmitter(
-            status: static function (int $status) use (&$set): void {
-                $set[] = $status;
-            },
-            headersSent: static fn(): bool => $headersSent,
-        );
-
-        $emitter->fail();
-
-        Assert::same($set, $statuses);
-    }
-
-    #[DataSet([204])]
-    #[DataSet([304])]
-    public function headResponseOfBodilessStatusDeclaresNoLength(int $status): void
-    {
-        $output = $this->emit(new Response($status, ['Content-Length' => '5'], 'dropped'), 'HEAD');
-
-        Assert::same($this->status, $status);
-        Assert::same($this->headers, []);
-        Assert::same($output, '');
-    }
-
-    public function bodyOutputLeftInABufferIsKeptWithoutItsHandler(): void
-    {
-        $body = new GeneratorStream((static function (): \Generator {
-            yield 'one,';
-            // A handler that ran would show in the output.
-            \ob_start(static fn(string $buffer): string => \strtoupper($buffer));
-            yield 'two';
-        })());
-
-        $output = $this->emit(new Response(200, [], $body));
-
-        Assert::same($output, 'one,two');
-    }
-
-    public function bodyThatClosedTheBufferOfTheEmitterClosesNoOther(): void
-    {
-        $body = new GeneratorStream((static function (): \Generator {
-            \ob_end_clean();
-            yield 'late';
-        })());
-
-        // The helper checks the buffer level it emitted at.
-        $output = $this->emit(new Response(200, [], $body));
-
-        Assert::same($output, 'late');
+        Assert::same($sapi->headers, []);
     }
 
     public function headResponseDropsDeclaredLengthWithTrailingNewline(): void
@@ -268,21 +163,119 @@ final class SapiEmitterTest
             }
         };
 
-        $this->emit($response, 'HEAD');
+        $sapi = self::emit($response, 'HEAD');
 
-        Assert::same($this->headers, []);
+        Assert::same($sapi->headers, []);
+    }
+
+    #[DataSet([204])]
+    #[DataSet([304])]
+    public function headResponseOfBodilessStatusDeclaresNoLength(int $status): void
+    {
+        $sapi = self::emit(new Response($status, ['Content-Length' => '5'], 'dropped'), 'HEAD');
+
+        Assert::same($sapi->statuses, [$status]);
+        Assert::same($sapi->headers, []);
+        Assert::same($sapi->chunks, []);
+    }
+
+    public function lowercaseHeadIsAnotherMethod(): void
+    {
+        $sapi = self::emit(new Response(200, [], 'body'), 'head');
+
+        Assert::same($sapi->headers, []);
+        Assert::same($sapi->chunks, ['body']);
+    }
+
+    #[DataSet([204])]
+    #[DataSet([304])]
+    public function bodilessStatusDropsTheBody(int $status): void
+    {
+        $sapi = self::emit(new Response($status, [], 'dropped'));
+
+        Assert::same($sapi->statuses, [$status]);
+        Assert::same($sapi->chunks, []);
+    }
+
+    public function unreadableBodyLeavesTheResponseEmpty(): void
+    {
+        $body = Stream::create('hidden');
+        $body->detach();
+
+        $sapi = self::emit(new Response(404, ['X-Test' => 'yes'], $body));
+
+        Assert::same($sapi->statuses, [404]);
+        Assert::same($sapi->headers, [['X-Test: yes', true]]);
+        Assert::same($sapi->chunks, []);
+    }
+
+    #[DataSet([5], 'small body')]
+    #[DataSet([100], 'large body')]
+    #[DataSet([null], 'body of unknown size')]
+    public function bodyFailingBeforeTheHeadLeavesNothingBehind(?int $size): void
+    {
+        $sapi = new RecordingSapi();
+        $emitter = new SapiEmitter(8, $sapi);
+        $body = new ScriptedStream([], new \RuntimeException('Failure while rendering the body'), $size);
+
+        try {
+            $emitter->emit(new Response(200, ['X-Test' => 'yes'], $body), 'GET');
+            Assert::fail('The failure was swallowed.');
+        } catch (\RuntimeException $e) {
+            Assert::same($e->getMessage(), 'Failure while rendering the body');
+        }
+
+        Assert::same($sapi->statuses, []);
+        Assert::same($sapi->headers, []);
+        Assert::same($sapi->chunks, []);
+        // Whatever the failed response set must not stick to the one that replaces it.
+        Assert::same($sapi->clears, 1);
+        Assert::false($emitter->isCommitted());
+    }
+
+    public function bodyFailingAfterItsFirstChunkLeavesTheResponseCommitted(): void
+    {
+        $sapi = new RecordingSapi();
+        $emitter = new SapiEmitter(8, $sapi);
+        $body = new ScriptedStream(['partial'], new \RuntimeException('Failure after the head went out'));
+
+        try {
+            $emitter->emit(new Response(200, [], $body), 'GET');
+            Assert::fail('The failure was swallowed.');
+        } catch (\RuntimeException $e) {
+            Assert::same($e->getMessage(), 'Failure after the head went out');
+        }
+
+        Assert::same($sapi->statuses, [200]);
+        Assert::same($sapi->chunks, ['partial']);
+        // Once the head is out, `header_remove()` only warns.
+        Assert::same($sapi->clears, 0);
+        Assert::true($emitter->isCommitted());
+    }
+
+    #[DataSet([false, [500]], 'head not sent')]
+    #[DataSet([true, []], 'head already sent')]
+    public function failSetsBareServerErrorWhileItCan(bool $sent, array $statuses): void
+    {
+        $sapi = new RecordingSapi($sent);
+
+        (new SapiEmitter(sapi: $sapi))->fail();
+
+        Assert::same($sapi->statuses, $statuses);
     }
 
     public function interimStatusIsRefusedBeforeAnythingIsWritten(): void
     {
+        $sapi = new RecordingSapi();
+
         try {
-            $this->emit(new Response(103, [], 'early'));
+            (new SapiEmitter(sapi: $sapi))->emit(new Response(103, [], 'early'), 'GET');
             Assert::fail('An interim status was accepted.');
         } catch (\UnexpectedValueException $e) {
             Assert::same($e->getMessage(), 'An interim status 103 cannot answer a request.');
         }
 
-        Assert::null($this->status);
+        Assert::same($sapi->statuses, []);
     }
 
     public function bufferSizeMustBePositive(): void
@@ -294,36 +287,12 @@ final class SapiEmitterTest
 
     /**
      * @param positive-int $bufferSize
-     *
-     * @return string What the emitter printed, taken past its own buffer.
      */
-    private function emit(ResponseInterface $response, string $method = 'GET', int $bufferSize = 8): string
+    private static function emit(ResponseInterface $response, string $method = 'GET', int $bufferSize = 8): RecordingSapi
     {
-        // One instance runs every test of the class.
-        $this->status = null;
-        $this->headersBeforeStatus = null;
-        $this->headers = [];
-        $emitter = new SapiEmitter(
-            $bufferSize,
-            function (int $status): void {
-                $this->status = $status;
-                $this->headersBeforeStatus = \count($this->headers);
-            },
-            function (string $header, bool $replace): void {
-                $this->headers[] = [$header, $replace];
-            },
-        );
+        $sapi = new RecordingSapi();
+        (new SapiEmitter($bufferSize, $sapi))->emit($response, $method);
 
-        \ob_start();
-        $level = \ob_get_level();
-        try {
-            $emitter->emit($response, $method);
-            // Whatever the emitter buffered must have reached the level it started at.
-            Assert::same(\ob_get_level(), $level);
-        } finally {
-            $output = (string) \ob_get_clean();
-        }
-
-        return $output;
+        return $sapi;
     }
 }

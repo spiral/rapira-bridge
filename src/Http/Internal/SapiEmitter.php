@@ -5,15 +5,13 @@ declare(strict_types=1);
 namespace Spiral\RapiraBridge\Http\Internal;
 
 use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\StreamInterface;
 
 /**
- * Writes a PSR-7 response through the SAPI — `header()` and `echo` — the way Rapira classic and worker
- * modes take it.
+ * Writes a PSR-7 response through the SAPI: `header()`, then the body.
  *
- * The host holds the whole response until the request handler returns and computes the length itself. So
- * the body is rendered into an output buffer before the status and headers are set: a body that fails at any
- * point leaves nothing behind, and an error response can take its place.
+ * A body of known size that fits the buffer is read whole before the head is set, so a body that fails to render
+ * leaves nothing behind and an error response can take its place. A larger one, or one of unknown size, is
+ * streamed chunk by chunk, each sent at once: past the first chunk nothing can replace it.
  *
  * @internal
  */
@@ -21,41 +19,23 @@ final readonly class SapiEmitter
 {
     public const DEFAULT_BUFFER_SIZE = 2_097_152;
 
-    /** @var \Closure(int): mixed */
-    private \Closure $status;
-
-    /** @var \Closure(string, bool): mixed */
-    private \Closure $header;
-
-    /** @var \Closure(): mixed */
-    private \Closure $clearHeaders;
-
-    /** @var \Closure(): bool */
-    private \Closure $headersSent;
-
     /**
-     * The closures stand in for the SAPI functions, which the CLI SAPI ignores: a test sees the head only
-     * through closures of its own.
-     *
-     * @param positive-int $bufferSize Bytes per body read.
-     * @param null|\Closure(int): mixed $status Sets the status; {@see \http_response_code()} by default.
-     * @param null|\Closure(string, bool): mixed $header Sets a header; {@see \header()} by default.
-     * @param null|\Closure(): mixed $clearHeaders Removes the headers set so far; {@see \header_remove()} by default.
-     * @param null|\Closure(): bool $headersSent Whether the head went out; {@see \headers_sent()} by default.
+     * @param positive-int $bufferSize Bytes per body read. A body no longer than this is read whole before the head.
      */
     public function __construct(
         private int $bufferSize = self::DEFAULT_BUFFER_SIZE,
-        ?\Closure $status = null,
-        ?\Closure $header = null,
-        ?\Closure $clearHeaders = null,
-        ?\Closure $headersSent = null,
+        private Sapi $sapi = new NativeSapi(),
     ) {
         /** @psalm-suppress DocblockTypeContradiction The type only promises it. */
         $bufferSize > 0 or throw new \InvalidArgumentException('The buffer size must be greater than zero.');
-        $this->status = $status ?? \http_response_code(...);
-        $this->header = $header ?? \header(...);
-        $this->clearHeaders = $clearHeaders ?? \header_remove(...);
-        $this->headersSent = $headersSent ?? \headers_sent(...);
+    }
+
+    /**
+     * Whether the head went out, so that nothing can take the place of the response any more.
+     */
+    public function isCommitted(): bool
+    {
+        return $this->sapi->headersSent();
     }
 
     /**
@@ -63,7 +43,7 @@ final readonly class SapiEmitter
      */
     public function fail(): void
     {
-        ($this->headersSent)() or ($this->status)(500);
+        $this->isCommitted() or $this->sapi->status(500);
     }
 
     /**
@@ -72,63 +52,82 @@ final readonly class SapiEmitter
     public function emit(ResponseInterface $response, string $method): void
     {
         $status = $response->getStatusCode();
-        // The host would send an interim status as the final one.
+        // The SAPI would send an interim status as the final one.
         $status >= 200 or throw new \UnexpectedValueException(
             \sprintf('An interim status %d cannot answer a request.', $status),
         );
 
-        [$headers, $declared] = ResponseMeta::splitContentLength($response);
-        $body = $response->getBody();
-
-        // Neither carries a body, nor the length of one.
-        $bodiless = $status === 204 || $status === 304;
-
-        $level = \ob_get_level();
-        \ob_start();
         try {
-            // The method is case-sensitive, and so is the host: `head` is an extension method with a body.
-            if ($method === 'HEAD' && !$bodiless) {
-                // The host drops the body and keeps a declared length, which must be the one a GET would get.
-                $size = $body->isReadable() ? ResponseMeta::remainingSize($body) : null;
-                $length = $size === null || $size === 0 ? $declared : $size;
-                $length === null or $headers['Content-Length'] = [(string) $length];
-            } elseif ($method !== 'HEAD' && !$bodiless && $body->isReadable()) {
-                $this->writeBody($body);
-            }
-
-            foreach ($headers as $name => $values) {
-                // The first value replaces a header PHP set by itself, the rest add up; cookies only ever add up.
-                $replace = \strtolower($name) !== 'set-cookie';
-                foreach ($values as $value) {
-                    ($this->header)("{$name}: {$value}", $replace);
-                    $replace = false;
-                }
-            }
-            // Otherwise PHP sends its default `text/html`; neither `header_remove()` nor an empty header drops it.
-            $response->hasHeader('Content-Type') or \ini_set('default_mimetype', '');
-
-            // After the headers: PHP turns a `Location` header into a redirect unless the status is 201 or 3xx.
-            ($this->status)($status);
+            $this->write($response, $status, $method);
         } catch (\Throwable $e) {
-            // Output that went out before the response makes `header()` fail too.
-            OutputBuffers::close($level);
             // The headers of the failed response must not stick to the one that replaces it.
             // Once the head is out, `header_remove()` only warns.
-            ($this->headersSent)() or ($this->clearHeaders)();
+            $this->isCommitted() or $this->sapi->clearHeaders();
             throw $e;
         }
-
-        // A body may leave buffers open or close the emitter's own: what they hold is part of it.
-        /** @psalm-suppress ForbiddenCode The SAPI takes the body as output. */
-        echo OutputBuffers::close($level);
     }
 
-    private function writeBody(StreamInterface $body): void
+    private function write(ResponseInterface $response, int $status, string $method): void
     {
-        $body->isSeekable() and $body->rewind();
-        while (!$body->eof()) {
-            /** @psalm-suppress ForbiddenCode The SAPI takes the body as output. */
-            echo $body->read($this->bufferSize);
+        [$headers, $declared] = ResponseMeta::splitContentLength($response);
+        $typed = $response->hasHeader('Content-Type');
+        $body = $response->getBody();
+        $readable = $body->isReadable();
+
+        // Neither carries a body, nor the length of one.
+        if ($status === 204 || $status === 304 || (!$readable && $method !== 'HEAD')) {
+            $this->writeHead($status, $headers, $typed);
+            return;
         }
+
+        $size = $readable ? ResponseMeta::remainingSize($body) : null;
+
+        // The method is case-sensitive: `head` is an extension method with a body.
+        if ($method === 'HEAD') {
+            // The body is dropped, the length declared is the one a GET would get.
+            $length = $size === null || $size === 0 ? $declared : $size;
+            $length === null or $headers['Content-Length'] = [(string) $length];
+            $this->writeHead($status, $headers, $typed);
+            return;
+        }
+
+        if ($size !== null && $size <= $this->bufferSize) {
+            // Read before the head is set: a body that fails to render can still be replaced.
+            $contents = $body->getContents();
+            $this->writeHead($status, $headers, $typed);
+            $contents === '' or $this->sapi->write($contents);
+            return;
+        }
+
+        $size === null or $headers['Content-Length'] = [(string) $size];
+        // The first chunk is read before the head is set, so a failure at the start can still be answered.
+        $chunk = $body->eof() ? '' : $body->read($this->bufferSize);
+        $this->writeHead($status, $headers, $typed);
+        $chunk === '' or $this->sapi->write($chunk);
+        while (!$body->eof()) {
+            $chunk = $body->read($this->bufferSize);
+            $chunk === '' or $this->sapi->write($chunk);
+        }
+    }
+
+    /**
+     * @param array<non-empty-string, list<string>> $headers
+     * @param bool $typed Whether the headers carry `Content-Type`.
+     */
+    private function writeHead(int $status, array $headers, bool $typed): void
+    {
+        foreach ($headers as $name => $values) {
+            // The first value replaces a header PHP set by itself, the rest add up; cookies only ever add up.
+            $replace = \strtolower($name) !== 'set-cookie';
+            foreach ($values as $value) {
+                $this->sapi->header("{$name}: {$value}", $replace);
+                $replace = false;
+            }
+        }
+        // Otherwise PHP sends its default `text/html`; neither `header_remove()` nor an empty header drops it.
+        $typed or \ini_set('default_mimetype', '');
+
+        // After the headers: PHP turns a `Location` header into a redirect unless the status is 201 or 3xx.
+        $this->sapi->status($status);
     }
 }
