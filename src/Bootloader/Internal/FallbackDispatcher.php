@@ -23,7 +23,7 @@ final readonly class FallbackDispatcher implements DispatcherInterface
 {
     private const BOOTLOADER_ERROR = 'To serve the Rapira `%s` dispatcher, add `%s` to the bootloaders of the application kernel.';
     private const UNSUPPORTED_ERROR = 'The Rapira `%s` dispatcher is not supported by the Spiral bridge.';
-    private const WORKER_ERROR = 'The Rapira worker mode is not supported by the Spiral bridge, set `mode = "dispatcher"` in the pool.';
+    private const WORKER_ERROR = 'To serve the Rapira worker mode, add `%s` to the bootloaders of the application kernel.';
 
     /**
      * @var array<non-empty-string, class-string> Bootloaders by the name of the dispatcher they serve.
@@ -48,7 +48,10 @@ final readonly class FallbackDispatcher implements DispatcherInterface
     #[\Override]
     public function serve(): never
     {
-        $this->mode === Mode::Worker and throw new DispatcherNotFoundException(self::WORKER_ERROR);
+        // The worker mode serves only HTTP requests.
+        $this->mode === Mode::Worker and throw new DispatcherNotFoundException(
+            \sprintf(self::WORKER_ERROR, HttpBootloader::class),
+        );
 
         /** @var Dispatcher $dispatcher */
         $dispatcher = $this->container->get(Dispatcher::class);

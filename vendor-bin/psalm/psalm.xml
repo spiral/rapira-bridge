@@ -27,6 +27,17 @@
         <MissingAbstractPureAnnotation errorLevel="suppress" />
         <MissingInterfaceImmutableAnnotation errorLevel="suppress" />
         <MissingImmutableAnnotation errorLevel="suppress" />
+        <!-- The SAPI emitter writes the application's own response, request data included, by design. -->
+        <TaintedHtml>
+            <errorLevel type="suppress">
+                <file name="src/Http/Internal/SapiEmitter.php" />
+            </errorLevel>
+        </TaintedHtml>
+        <TaintedTextWithQuotes>
+            <errorLevel type="suppress">
+                <file name="src/Http/Internal/SapiEmitter.php" />
+            </errorLevel>
+        </TaintedTextWithQuotes>
     </issueHandlers>
     <forbiddenFunctions>
         <function name="dd"/>

@@ -32,7 +32,19 @@ final readonly class Application
         array $env = [],
         string $kernel = Kernel::class,
     ): self {
-        (new FakeRuntime($mode, $dispatcher))->install();
+        return self::bootIn(new FakeRuntime($mode, $dispatcher), $env, $kernel);
+    }
+
+    /**
+     * @param array<non-empty-string, string> $env
+     * @param class-string<SpiralKernel> $kernel
+     */
+    public static function bootIn(
+        FakeRuntime $runtime,
+        array $env = [],
+        string $kernel = Kernel::class,
+    ): self {
+        $runtime->install();
 
         $root = \dirname(__DIR__, 2) . '/App';
         $container = new Container();

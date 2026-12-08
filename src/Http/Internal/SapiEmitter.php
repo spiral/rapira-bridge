@@ -1,0 +1,103 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Spiral\RapiraBridge\Http\Internal;
+
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\StreamInterface;
+
+/**
+ * Writes a PSR-7 response through the SAPI — `header()` and `echo` — the way Rapira classic and worker
+ * modes take it.
+ *
+ * The host holds the whole response until the request handler returns and computes the length itself. So
+ * the body is rendered into an output buffer before the status and headers are set: a body that fails at any
+ * point leaves nothing behind, and an error response can take its place.
+ *
+ * @internal
+ */
+final readonly class SapiEmitter
+{
+    public const DEFAULT_BUFFER_SIZE = 2_097_152;
+
+    /** @var \Closure(int): mixed */
+    private \Closure $status;
+
+    /** @var \Closure(string, bool): mixed */
+    private \Closure $header;
+
+    /**
+     * @param positive-int $bufferSize Bytes per body read.
+     * @param null|\Closure(int): mixed $status Sets the status; {@see \http_response_code()} by default.
+     * @param null|\Closure(string, bool): mixed $header Sets a header; {@see \header()} by default. The CLI
+     *        SAPI drops both, so a test sees them only through its own closures.
+     */
+    public function __construct(
+        private int $bufferSize = self::DEFAULT_BUFFER_SIZE,
+        ?\Closure $status = null,
+        ?\Closure $header = null,
+    ) {
+        /** @psalm-suppress DocblockTypeContradiction The type only promises it. */
+        $bufferSize > 0 or throw new \InvalidArgumentException('The buffer size must be greater than zero.');
+        $this->status = $status ?? \http_response_code(...);
+        $this->header = $header ?? \header(...);
+    }
+
+    /**
+     * @param string $method The method of the request the response answers.
+     */
+    public function emit(ResponseInterface $response, string $method): void
+    {
+        $status = $response->getStatusCode();
+        // The host would send an interim status as the final one.
+        $status >= 200 or throw new \UnexpectedValueException(
+            \sprintf('An interim status %d cannot answer a request.', $status),
+        );
+
+        [$headers, $declared] = ResponseMeta::splitContentLength($response);
+        $body = $response->getBody();
+
+        $level = \ob_get_level();
+        \ob_start();
+        try {
+            // The method is case-sensitive, and so is the host: `head` is an extension method with a body.
+            if ($method === 'HEAD') {
+                // The host drops the body and keeps a declared length, which must be the one a GET would get.
+                $size = $body->isReadable() ? ResponseMeta::remainingSize($body) : null;
+                $length = $size === null || $size === 0 ? $declared : $size;
+                $length === null or $headers['Content-Length'] = [(string) $length];
+            } elseif ($status !== 204 && $status !== 304 && $body->isReadable()) {
+                $this->writeBody($body);
+            }
+        } catch (\Throwable $e) {
+            while (\ob_get_level() > $level) {
+                \ob_end_clean();
+            }
+            throw $e;
+        }
+
+        ($this->status)($status);
+        foreach ($headers as $name => $values) {
+            // The first value replaces a header PHP set by itself, the rest add up; cookies only ever add up.
+            $replace = \strtolower($name) !== 'set-cookie';
+            foreach ($values as $value) {
+                ($this->header)("{$name}: {$value}", $replace);
+                $replace = false;
+            }
+        }
+
+        while (\ob_get_level() > $level) {
+            \ob_end_flush();
+        }
+    }
+
+    private function writeBody(StreamInterface $body): void
+    {
+        $body->isSeekable() and $body->rewind();
+        while (!$body->eof()) {
+            /** @psalm-suppress ForbiddenCode The SAPI takes the body as output. */
+            echo $body->read($this->bufferSize);
+        }
+    }
+}

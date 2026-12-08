@@ -15,11 +15,13 @@ use Rapira\Work;
 use Spiral\Boot\Exception\BootException;
 use Spiral\RapiraBridge\Bootloader\HttpBootloader;
 use Spiral\RapiraBridge\Exception\DispatcherNotFoundException;
+use Spiral\RapiraBridge\Http\Internal\SapiDispatcher;
 use Spiral\RapiraBridge\Tests\App\Jobs\JobsDispatcher;
 use Spiral\RapiraBridge\Tests\App\Jobs\JobsKernel;
 use Spiral\RapiraBridge\Tests\App\RapiraOnlyKernel;
 use Spiral\RapiraBridge\Tests\Feature\Support\Application;
 use Testo\Assert;
+use Testo\Data\DataSet;
 use Testo\Expect;
 use Testo\Lifecycle\AfterTest;
 use Testo\Test;
@@ -48,7 +50,7 @@ final class DispatcherSelectionTest
         );
     }
 
-    public function classicModeIsLeftToOtherDispatchers(): void
+    public function classicModeOutsideRapiraIsLeftToOtherDispatchers(): void
     {
         $app = Application::boot(Mode::Classic);
 
@@ -57,13 +59,23 @@ final class DispatcherSelectionTest
         $app->kernel->serve();
     }
 
-    public function workerModeIsReported(): void
+    #[DataSet([Mode::Classic, true, true], 'classic under Rapira')]
+    #[DataSet([Mode::Classic, false, false], 'classic outside Rapira')]
+    #[DataSet([Mode::Worker, true, true], 'worker')]
+    #[DataSet([Mode::Dispatcher, true, false], 'dispatcher')]
+    public function sapiDispatcherServesClassicAndWorkerModes(Mode $mode, bool $extension, bool $serves): void
     {
-        $app = Application::boot(Mode::Worker);
+        Assert::same(SapiDispatcher::canServe($mode, $extension), $serves);
+    }
 
-        Expect::exception(DispatcherNotFoundException::class)->withMessage(
-            'The Rapira worker mode is not supported by the Spiral bridge, set `mode = "dispatcher"` in the pool.',
-        );
+    public function missingHttpBootloaderInWorkerModeIsReported(): void
+    {
+        $app = Application::boot(Mode::Worker, kernel: RapiraOnlyKernel::class);
+
+        Expect::exception(DispatcherNotFoundException::class)->withMessage(\sprintf(
+            'To serve the Rapira worker mode, add `%s` to the bootloaders of the application kernel.',
+            HttpBootloader::class,
+        ));
 
         $app->kernel->serve();
     }

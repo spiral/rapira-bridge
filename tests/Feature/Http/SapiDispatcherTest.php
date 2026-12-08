@@ -1,0 +1,167 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Spiral\RapiraBridge\Tests\Feature\Http;
+
+use Psr\Http\Message\ResponseFactoryInterface;
+use Psr\Http\Message\ResponseInterface;
+use Rapira\Mode;
+use Rapira\Sdk\Testing\Double\FakeRuntime;
+use Spiral\Core\Scope;
+use Spiral\RapiraBridge\Http\Internal\SapiDispatcher;
+use Spiral\RapiraBridge\Tests\App\Support\Finalizations;
+use Spiral\RapiraBridge\Tests\Feature\Support\Application;
+use Testo\Assert;
+use Testo\Lifecycle\AfterTest;
+use Testo\Test;
+
+/**
+ * The application in the worker and classic modes, where the request comes from the superglobals and the
+ * response leaves through the SAPI. PHP drops headers in the CLI, so only the bodies are checked here.
+ */
+#[Test]
+final class SapiDispatcherTest
+{
+    #[AfterTest]
+    public function resetRuntime(): void
+    {
+        FakeRuntime::reset();
+    }
+
+    public function servesEveryWorkerRequestUntilTheHostStops(): void
+    {
+        $runtime = self::worker()
+            ->queue('GET', '/hello?name=first')
+            ->queue('GET', '/hello?name=second');
+
+        $app = Application::bootIn($runtime);
+        $app->kernel->serve();
+
+        Assert::same($runtime->outputs, ['Hello, first', 'Hello, second']);
+        Assert::same($runtime->finishedRequests, 2);
+        Assert::same($app->container->get(Finalizations::class)->count, 2);
+    }
+
+    public function passesTheRequestToTheApplication(): void
+    {
+        $runtime = self::worker()->queue(
+            'POST',
+            '/echo?page=2',
+            server: ['HTTP_X_PROBE' => 'probe'],
+            cookies: ['sid' => 'abc'],
+            post: ['name' => 'Rapira'],
+        );
+
+        Application::bootIn($runtime)->kernel->serve();
+
+        $data = \json_decode($runtime->outputs[0], true, flags: \JSON_THROW_ON_ERROR);
+        Assert::same($data['method'], 'POST');
+        Assert::same($data['uri'], 'http://localhost/echo?page=2');
+        Assert::same($data['query'], ['page' => '2']);
+        Assert::same($data['parsed'], ['name' => 'Rapira']);
+        Assert::same($data['cookies'], ['sid' => 'abc']);
+        Assert::same($data['header'], 'probe');
+        Assert::same($data['remote'], '127.0.0.1');
+    }
+
+    public function answersHandlerFailureAndKeepsServing(): void
+    {
+        $runtime = self::worker()
+            ->queue('GET', '/fail')
+            ->queue('GET', '/hello');
+
+        $app = Application::bootIn($runtime);
+        $app->kernel->serve();
+
+        Assert::string($runtime->outputs[0])->contains('Failure while handling the request');
+        Assert::same($runtime->outputs[1], 'Hello, world');
+        Assert::same($app->container->get(Finalizations::class)->count, 2);
+    }
+
+    public function replacesPartlyRenderedBodyWithTheErrorResponse(): void
+    {
+        $runtime = self::worker()->queue('GET', '/partial');
+
+        Application::bootIn($runtime)->kernel->serve();
+
+        Assert::false(\str_starts_with($runtime->outputs[0], 'partial'));
+        Assert::string($runtime->outputs[0])->contains('Failure after the head went out');
+    }
+
+    public function failureThatEscapesStillFinalizesTheRequest(): void
+    {
+        $runtime = self::worker()->queue('GET', '/fail');
+        $app = Application::bootIn($runtime);
+        $app->container->bindSingleton(ResponseFactoryInterface::class, new class implements ResponseFactoryInterface {
+            public function createResponse(int $code = 200, string $reasonPhrase = ''): ResponseInterface
+            {
+                throw new \LogicException('No responses today.');
+            }
+        });
+
+        try {
+            $app->kernel->serve();
+            Assert::fail('The failure was swallowed.');
+        } catch (\LogicException $e) {
+            Assert::same($e->getMessage(), 'No responses today.');
+        }
+
+        Assert::same($app->container->get(Finalizations::class)->count, 1);
+    }
+
+    public function hidesErrorDetailsInProduction(): void
+    {
+        $runtime = self::worker()->queue('GET', '/fail');
+
+        Application::bootIn($runtime, ['APP_ENV' => 'production'])->kernel->serve();
+
+        Assert::same($runtime->outputs, ['']);
+    }
+
+    public function answersHeadWithoutBody(): void
+    {
+        $runtime = self::worker()->queue('HEAD', '/hello');
+
+        Application::bootIn($runtime)->kernel->serve();
+
+        Assert::same($runtime->outputs, ['']);
+    }
+
+    public function leavesOutTheBodyOfBodilessStatus(): void
+    {
+        $runtime = self::worker()->queue('GET', '/status?code=204');
+
+        Application::bootIn($runtime)->kernel->serve();
+
+        Assert::same($runtime->outputs, ['']);
+    }
+
+    public function servesTheSingleRequestOfClassicProcess(): void
+    {
+        $app = Application::boot(Mode::Classic);
+        $saved = [$_SERVER, $_GET];
+        $_SERVER = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/hello?name=classic', 'HTTP_HOST' => 'localhost'];
+        $_GET = ['name' => 'classic'];
+
+        \ob_start();
+        try {
+            // The kernel would not pick the dispatcher: outside Rapira the SAPI is not `rapira`.
+            $app->container->runScope(
+                new Scope('http'),
+                static fn(SapiDispatcher $dispatcher) => $dispatcher->serve(),
+            );
+        } finally {
+            $output = (string) \ob_get_clean();
+            [$_SERVER, $_GET] = $saved;
+        }
+
+        Assert::same($output, 'Hello, classic');
+        Assert::same($app->container->get(Finalizations::class)->count, 1);
+    }
+
+    private static function worker(): FakeRuntime
+    {
+        return new FakeRuntime(Mode::Worker, captureOutput: true);
+    }
+}

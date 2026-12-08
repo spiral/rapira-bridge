@@ -21,8 +21,12 @@
 Runs a [Spiral](https://spiral.dev) application under [Rapira](https://rapira.rs), the PHP application server
 written in Rust.
 
-The bridge serves HTTP in Rapira's **dispatcher mode**: one long-lived PHP process takes request/response
-exchanges from the host, runs each through the Spiral HTTP pipeline and writes the response back.
+The bridge serves HTTP in every Rapira mode:
+
+- **dispatcher** — one long-lived PHP process takes request/response exchanges from the host, runs each
+  through the Spiral HTTP pipeline and writes the response back;
+- **worker** — one long-lived PHP process takes requests one after another through the SAPI superglobals;
+- **classic** — the application boots for every request, as under PHP-FPM.
 
 ## Get Started
 
@@ -68,7 +72,7 @@ require __DIR__ . '/vendor/autoload.php';
 Kernel::create(directories: ['root' => __DIR__])->run()?->serve();
 ```
 
-Point the Rapira pool at it in dispatcher mode:
+Point the Rapira pool at it in the mode of your choice:
 
 ```toml
 # rapira.toml
@@ -77,7 +81,7 @@ listen = "0.0.0.0:8080"
 
 [http.pool]
 entrypoint = "app.php"
-mode = "dispatcher"
+mode = "dispatcher" # or "worker", or "classic"
 ```
 
 ```bash
@@ -87,25 +91,28 @@ rapira serve
 ## What the bridge does
 
 - `RapiraBootloader` exposes the runtime to the container: `Rapira\Mode`, `Rapira\Dispatcher` and
-  `Rapira\Http\HttpDispatcher`. When the pool hands the process a dispatcher no bootloader serves, it fails
-  with a hint which bootloader is missing.
-- `HttpBootloader` registers the HTTP dispatcher. It hydrates a PSR-7 request from each exchange with
-  [`rapira/http`](https://github.com/rapira-rs/http-php), runs it through `Spiral\Http\Http` and writes the
-  response into the exchange: a small body in one write, a large one streamed in chunks.
+  `Rapira\Http\HttpDispatcher`. When the pool hands the process work no bootloader serves, it fails with a
+  hint which bootloader is missing.
+- `HttpBootloader` registers the HTTP dispatchers, and the kernel picks the one for the mode the host
+  launched the process in. Both build the PSR-7 request with [`rapira/http`](https://github.com/rapira-rs/http-php)
+  and run it through `Spiral\Http\Http`.
+  - In the dispatcher mode the request comes from an exchange, and the response is written back into it: a
+    small body in one write, a large one streamed in chunks.
+  - In the worker and classic modes the request comes from the superglobals, and the response leaves through
+    `header()` and `echo`. The client gets it before the application is finalized.
 - Requests are served one at a time, and the application is finalized after each of them.
-- A failure in the handler, or in the response body before the head went out, is reported to the exception
-  handler and answered with `500` — with the error details outside the production environment. A failure
-  after the head went out leaves the response unfinished, and the host breaks the connection.
+- A failure in the handler or in the response body is reported to the exception handler and answered with
+  `500` — with the error details outside the production environment. In the dispatcher mode a failure after
+  the head went out leaves the response unfinished, and the host breaks the connection.
 - A response to `HEAD` declares the length of the body a `GET` would get, without sending it — when the body
   knows its size or the application declared `Content-Length`.
 
 ## Limitations
 
-- Only the dispatcher mode is served. The worker mode is reported as unsupported; the classic mode is a plain
-  SAPI request and is left to other dispatchers.
-- The kernel serves with the first dispatcher that accepts the process. Under Rapira `PHP_SAPI` is not `cli`,
-  so a SAPI dispatcher (`spiral/sapi-bridge`) loaded before `HttpBootloader` takes the process over: keep it
-  after, or out of a kernel that runs under Rapira.
+- In the worker and classic modes the host sends the response once the request is served, so a body is not
+  streamed: it is held in memory whole. Serve large or slow bodies in the dispatcher mode.
+- The classic mode is served only under Rapira. Outside it the runtime reports the classic mode too, and the
+  process is left to other dispatchers, `spiral/sapi-bridge` under PHP-FPM for one.
 
 ## Testing
 
