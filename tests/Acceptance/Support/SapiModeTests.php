@@ -70,6 +70,26 @@ trait SapiModeTests
         Assert::same($response->headers['set-cookie'], ['first=1', 'second=2']);
     }
 
+    public function keepsTheStatusOfResponseWithLocation(): void
+    {
+        $get = Http::request('GET', self::url('/accepted'));
+        $post = Http::request('POST', self::url('/accepted'));
+
+        Assert::same($get->status, 202);
+        Assert::same($get->header('location'), '/jobs/1');
+        Assert::same($get->body, 'queued');
+        Assert::same($post->status, 202);
+    }
+
+    public function sendsNoContentTypeTheResponseLacks(): void
+    {
+        $response = Http::request('GET', self::url('/untyped'));
+
+        Assert::same($response->body, 'untyped');
+        Assert::null($response->header('content-type'));
+        Assert::same(Http::request('GET', self::url('/hello'))->header('content-type'), 'text/html; charset=UTF-8');
+    }
+
     public function writesLargeBody(): void
     {
         $size = 10 * 1024 * 1024;

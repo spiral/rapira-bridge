@@ -70,21 +70,28 @@ final readonly class SapiEmitter
             } elseif ($status !== 204 && $status !== 304 && $body->isReadable()) {
                 $this->writeBody($body);
             }
+
+            foreach ($headers as $name => $values) {
+                // The first value replaces a header PHP set by itself, the rest add up; cookies only ever add up.
+                $replace = \strtolower($name) !== 'set-cookie';
+                foreach ($values as $value) {
+                    ($this->header)("{$name}: {$value}", $replace);
+                    $replace = false;
+                }
+            }
+            // Otherwise PHP sends its default `text/html`; neither `header_remove()` nor an empty header drops it.
+            $response->hasHeader('Content-Type') or \ini_set('default_mimetype', '');
+
+            // After the headers: PHP turns a `Location` header into a redirect unless the status is 201 or 3xx.
+            ($this->status)($status);
         } catch (\Throwable $e) {
+            // Output that went out before the response makes `header()` fail too.
             while (\ob_get_level() > $level) {
                 \ob_end_clean();
             }
+            // The headers of the failed response must not stick to the one that replaces it.
+            \headers_sent() or \header_remove();
             throw $e;
-        }
-
-        ($this->status)($status);
-        foreach ($headers as $name => $values) {
-            // The first value replaces a header PHP set by itself, the rest add up; cookies only ever add up.
-            $replace = \strtolower($name) !== 'set-cookie';
-            foreach ($values as $value) {
-                ($this->header)("{$name}: {$value}", $replace);
-                $replace = false;
-            }
         }
 
         while (\ob_get_level() > $level) {

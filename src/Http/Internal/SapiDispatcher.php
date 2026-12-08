@@ -59,8 +59,9 @@ final readonly class SapiDispatcher implements DispatcherInterface
     }
 
     /**
-     * A failure of the request is answered, not thrown: in the worker mode an exception out of the handler
-     * is a fatal error that leaves the client a `200` with whatever was echoed.
+     * A failure of the application or of its response is answered with an error response. What fails while
+     * reporting, answering or finalizing is thrown: in the worker mode that is a fatal error, and the host
+     * replaces the worker, whose state can no longer be trusted.
      */
     private function handle(): bool
     {
@@ -93,8 +94,9 @@ final readonly class SapiDispatcher implements DispatcherInterface
     {
         try {
             $this->emitter->emit($this->errors->respond($e), $method);
-        } catch (\Throwable) {
-            // The error response failed too: the host answers whatever is left.
+        } catch (\Throwable $e) {
+            // The error response failed too, output sent ahead of it for one: the host answers whatever is left.
+            $this->errors->report($e);
         }
     }
 }

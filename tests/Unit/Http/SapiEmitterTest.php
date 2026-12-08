@@ -19,6 +19,9 @@ final class SapiEmitterTest
 {
     private ?int $status = null;
 
+    /** How many headers were set when the status was. */
+    private ?int $headersBeforeStatus = null;
+
     /** @var list<array{string, bool}> */
     private array $headers = [];
 
@@ -27,6 +30,7 @@ final class SapiEmitterTest
         $output = $this->emit(new Response(201, [
             'X-Custom' => ['a', 'b'],
             'Set-Cookie' => ['first=1', 'second=2'],
+            'Content-Type' => 'text/plain',
         ], 'created'));
 
         Assert::same($this->status, 201);
@@ -35,8 +39,32 @@ final class SapiEmitterTest
             ['X-Custom: b', false],
             ['Set-Cookie: first=1', false],
             ['Set-Cookie: second=2', false],
+            ['Content-Type: text/plain', true],
         ]);
         Assert::same($output, 'created');
+    }
+
+    public function setsTheStatusAfterTheHeaders(): void
+    {
+        $this->emit(new Response(202, ['Location' => '/jobs/1']));
+
+        Assert::same($this->status, 202);
+        Assert::same($this->headersBeforeStatus, 1);
+    }
+
+    public function dropsTheDefaultContentTypeOfPhpWhenTheResponseHasNone(): void
+    {
+        // Other tests emit untyped responses too, so the setting starts from a known value.
+        $default = \ini_set('default_mimetype', 'text/html');
+        try {
+            $this->emit(new Response(200, ['Content-Type' => 'text/plain']));
+            Assert::same(\ini_get('default_mimetype'), 'text/html');
+
+            $this->emit(new Response(204));
+            Assert::same(\ini_get('default_mimetype'), '');
+        } finally {
+            \ini_set('default_mimetype', (string) $default);
+        }
     }
 
     public function leavesTheLengthToTheHost(): void
@@ -143,6 +171,25 @@ final class SapiEmitterTest
         Assert::same($this->headers, []);
     }
 
+    public function failingHeaderLeavesNoBodyBehind(): void
+    {
+        $emitter = new SapiEmitter(header: static function (): never {
+            throw new \ErrorException('Cannot modify header information - headers already sent');
+        });
+        $level = \ob_get_level();
+
+        \ob_start();
+        try {
+            $emitter->emit(new Response(200, ['X-Test' => 'yes'], 'body'), 'GET');
+            Assert::fail('The failure was swallowed.');
+        } catch (\ErrorException) {
+            Assert::same(\ob_get_level(), $level + 1);
+            Assert::same(\ob_get_contents(), '');
+        } finally {
+            \ob_end_clean();
+        }
+    }
+
     public function interimStatusIsRefusedBeforeAnythingIsWritten(): void
     {
         try {
@@ -171,11 +218,13 @@ final class SapiEmitterTest
     {
         // One instance runs every test of the class.
         $this->status = null;
+        $this->headersBeforeStatus = null;
         $this->headers = [];
         $emitter = new SapiEmitter(
             $bufferSize,
             function (int $status): void {
                 $this->status = $status;
+                $this->headersBeforeStatus = \count($this->headers);
             },
             function (string $header, bool $replace): void {
                 $this->headers[] = [$header, $replace];
