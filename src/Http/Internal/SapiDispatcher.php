@@ -65,11 +65,13 @@ final readonly class SapiDispatcher implements DispatcherInterface
      */
     private static function discardOutput(int $level): void
     {
-        // Buffers the application left open hand their output down to the one opened for the request.
-        while (\ob_get_level() > $level + 1) {
-            \ob_end_flush();
+        // Each buffer is dropped, never flushed: flushing runs its handler, which may set headers, as `ob_gzhandler`
+        // sets `Content-Encoding`. The application may have closed buffers itself, the one of the request too.
+        $output = '';
+        while (\ob_get_level() > $level) {
+            $output = (string) \ob_get_contents() . $output;
+            \ob_end_clean();
         }
-        $output = (string) \ob_get_clean();
 
         $output === '' or log(
             \sprintf('Dropped %d bytes printed outside the HTTP response.', \strlen($output)),
@@ -80,8 +82,8 @@ final readonly class SapiDispatcher implements DispatcherInterface
 
     /**
      * A failure of the application or of its response is answered with an error response. What fails while
-     * reporting, answering or finalizing is thrown: in the worker mode that is a fatal error, and the host
-     * replaces the worker, whose state can no longer be trusted.
+     * answering or finalizing is thrown, the status set to a bare `500` while it still can be: in the worker
+     * mode that is a fatal error, and the host replaces the worker, whose state can no longer be trusted.
      */
     private function handle(): bool
     {
@@ -108,6 +110,10 @@ final readonly class SapiDispatcher implements DispatcherInterface
 
             // The client gets the response now, not after the application is finalized.
             \rapira_finish_request();
+        } catch (\Throwable $e) {
+            // Otherwise the client gets a `200` with nothing in it.
+            $this->emitter->fail();
+            throw $e;
         } finally {
             // The emitter clears it for a response without a type; the next request starts from the default.
             \ini_restore('default_mimetype');

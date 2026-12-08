@@ -202,6 +202,34 @@ final class SapiEmitterTest
         Assert::same($cleared, $clears);
     }
 
+    #[DataSet([false, [500]], 'head not sent')]
+    #[DataSet([true, []], 'head already sent')]
+    public function failSetsBareServerErrorWhileItCan(bool $headersSent, array $statuses): void
+    {
+        $set = [];
+        $emitter = new SapiEmitter(
+            status: static function (int $status) use (&$set): void {
+                $set[] = $status;
+            },
+            headersSent: static fn(): bool => $headersSent,
+        );
+
+        $emitter->fail();
+
+        Assert::same($set, $statuses);
+    }
+
+    #[DataSet([204])]
+    #[DataSet([304])]
+    public function headResponseOfBodilessStatusDeclaresNoLength(int $status): void
+    {
+        $output = $this->emit(new Response($status, ['Content-Length' => '5'], 'dropped'), 'HEAD');
+
+        Assert::same($this->status, $status);
+        Assert::same($this->headers, []);
+        Assert::same($output, '');
+    }
+
     public function headResponseDropsDeclaredLengthWithTrailingNewline(): void
     {
         // A PSR-7 implementation refuses such a value, so the response hands it out past the validation.

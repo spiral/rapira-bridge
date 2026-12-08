@@ -85,8 +85,9 @@ final class Endpoints implements RequestHandlerInterface
     }
 
     /**
-     * Prints past the response, as a debug `echo` in a middleware would: `stray`, or `size` bytes; with `nested`
-     * also into a buffer it leaves open.
+     * Prints past the response, as a debug `echo` in a middleware would: `stray`, or `size` bytes. With `nested`
+     * also into a buffer it leaves open, with `gzip` into an `ob_gzhandler` buffer it leaves open; with `close`
+     * it closes the buffer it printed into.
      */
     private function stray(array $query): ResponseInterface
     {
@@ -95,6 +96,11 @@ final class Endpoints implements RequestHandlerInterface
             \ob_start();
             echo 'inner';
         }
+        if (isset($query['gzip'])) {
+            \ob_start('ob_gzhandler');
+            echo 'compressed';
+        }
+        isset($query['close']) and \ob_end_clean();
 
         return $this->text('clean', 201)->withHeader('X-Probe', 'kept');
     }

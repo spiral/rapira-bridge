@@ -11,6 +11,7 @@ use Rapira\Mode;
 use Rapira\Sdk\Testing\Double\FakeRuntime;
 use Spiral\Core\Scope;
 use Spiral\RapiraBridge\Http\Internal\SapiDispatcher;
+use Spiral\RapiraBridge\Http\Internal\SapiEmitter;
 use Spiral\RapiraBridge\Tests\App\Support\Finalizations;
 use Spiral\RapiraBridge\Tests\Feature\Support\Application;
 use Testo\Assert;
@@ -101,18 +102,28 @@ final class SapiDispatcherTest
             }
         });
 
+        $statuses = [];
+        $app->container->bindSingleton(SapiEmitter::class, new SapiEmitter(
+            status: static function (int $status) use (&$statuses): void {
+                $statuses[] = $status;
+            },
+            headersSent: static fn(): bool => false,
+        ));
         $level = \ob_get_level();
 
+        // Not `Assert::fail()` inside the `try`: Testo's own failure is a `LogicException` too.
+        $failure = null;
         try {
             $app->kernel->serve();
-            Assert::fail('The failure was swallowed.');
-        } catch (\LogicException $e) {
-            Assert::same($e->getMessage(), 'No responses today.');
+        } catch (\LogicException $failure) {
         }
+
+        Assert::same($failure?->getMessage(), 'No responses today.');
 
         Assert::same($app->container->get(Finalizations::class)->count, 1);
         // The buffer opened for the request is closed on the way out.
         Assert::same(\ob_get_level(), $level);
+        Assert::same($statuses, [500]);
     }
 
     public function hidesErrorDetailsInProduction(): void
@@ -164,6 +175,18 @@ final class SapiDispatcherTest
 
         Assert::same($runtime->outputs, ['clean']);
         Assert::same($runtime->logs[0]['context'], ['output' => 'strayinner']);
+        Assert::same(\ob_get_level(), $level);
+    }
+
+    public function servesWhenTheApplicationClosedTheBufferOfTheRequest(): void
+    {
+        $runtime = self::worker()->queue('GET', '/stray?close=1');
+        $level = \ob_get_level();
+
+        Application::bootIn($runtime)->kernel->serve();
+
+        Assert::same($runtime->outputs, ['clean']);
+        Assert::same($runtime->logs, []);
         Assert::same(\ob_get_level(), $level);
     }
 

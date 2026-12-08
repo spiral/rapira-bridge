@@ -59,6 +59,14 @@ final readonly class SapiEmitter
     }
 
     /**
+     * Sets a bare `500` for a request a failure left without a response, while the head is not out yet.
+     */
+    public function fail(): void
+    {
+        ($this->headersSent)() or ($this->status)(500);
+    }
+
+    /**
      * @param string $method The method of the request the response answers.
      */
     public function emit(ResponseInterface $response, string $method): void
@@ -72,16 +80,19 @@ final readonly class SapiEmitter
         [$headers, $declared] = ResponseMeta::splitContentLength($response);
         $body = $response->getBody();
 
+        // Neither carries a body, nor the length of one.
+        $bodiless = $status === 204 || $status === 304;
+
         $level = \ob_get_level();
         \ob_start();
         try {
             // The method is case-sensitive, and so is the host: `head` is an extension method with a body.
-            if ($method === 'HEAD') {
+            if ($method === 'HEAD' && !$bodiless) {
                 // The host drops the body and keeps a declared length, which must be the one a GET would get.
                 $size = $body->isReadable() ? ResponseMeta::remainingSize($body) : null;
                 $length = $size === null || $size === 0 ? $declared : $size;
                 $length === null or $headers['Content-Length'] = [(string) $length];
-            } elseif ($status !== 204 && $status !== 304 && $body->isReadable()) {
+            } elseif ($method !== 'HEAD' && !$bodiless && $body->isReadable()) {
                 $this->writeBody($body);
             }
 

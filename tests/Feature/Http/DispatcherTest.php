@@ -158,12 +158,14 @@ final class DispatcherTest
             }
         });
 
+        // Not `Assert::fail()` inside the `try`: Testo's own failure is a `LogicException` too.
+        $failure = null;
         try {
             $app->kernel->serve();
-            Assert::fail('The failure was swallowed.');
-        } catch (\LogicException $e) {
-            Assert::same($e->getMessage(), 'No responses today.');
+        } catch (\LogicException $failure) {
         }
+
+        Assert::same($failure?->getMessage(), 'No responses today.');
 
         Assert::same($app->container->get(Finalizations::class)->count, 1);
     }

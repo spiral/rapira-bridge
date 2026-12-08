@@ -22,7 +22,7 @@
             "ignore": ["Spiral\\RapiraBridge\\Http\\Internal\\SapiDispatcher::handle"]
         },
         // In `emit()` the declared length ends up interpolated into the header line, where an int reads the same;
-        // in `discardOutput()` `ob_get_clean()` returns false only without a buffer, and one is always open there.
+        // in `discardOutput()` `ob_get_contents()` returns false only without a buffer, and the loop runs only over open ones.
         "CastString": {
             "ignore": [
                 "Spiral\\RapiraBridge\\Http\\Internal\\SapiEmitter::emit",

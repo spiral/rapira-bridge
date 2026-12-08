@@ -90,6 +90,15 @@ trait SapiModeTests
         Assert::same($response->body, 'clean');
     }
 
+    public function keepsHeadersOfBufferHandlersOutOfTheResponse(): void
+    {
+        $response = Http::request('GET', self::url('/stray?gzip=1'), headers: ['Accept-Encoding: gzip']);
+
+        Assert::same($response->status, 201);
+        Assert::null($response->header('content-encoding'));
+        Assert::same($response->body, 'clean');
+    }
+
     public function sendsNoContentTypeTheResponseLacks(): void
     {
         $response = Http::request('GET', self::url('/untyped'));
