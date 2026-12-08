@@ -7,7 +7,7 @@ namespace Spiral\RapiraBridge\Http\Internal;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * Writes a PSR-7 response through the SAPI: `header()`, then the body.
+ * Writes a PSR-7 response through the SAPI: `header()`, then the output buffers closed, then the body.
  *
  * A body of known size that fits the buffer is read whole before the head is set, so a body that fails to render
  * leaves nothing behind and an error response can take its place. A larger one, or one of unknown size, is
@@ -57,8 +57,6 @@ final readonly class SapiEmitter
             \sprintf('An interim status %d cannot answer a request.', $status),
         );
 
-        // A buffer, of `output_buffering` for one, would hold back every chunk of a streamed body.
-        $this->sapi->closeBuffers();
         $this->isCommitted() and throw new \RuntimeException(
             'Unable to emit the response: output printed ahead of it has already sent the head.',
         );
@@ -135,5 +133,10 @@ final readonly class SapiEmitter
 
         // After the headers: PHP turns a `Location` header into a redirect unless the status is 201 or 3xx.
         $this->sapi->status($status);
+
+        // Only once the head is set: closing a buffer sends on what it holds, a notice caught by `output_buffering`
+        // for one, and sent before the head that output would commit a bare `200` in its place. Closed, the buffers
+        // no longer hold back the chunks of a streamed body.
+        $this->sapi->closeBuffers();
     }
 }

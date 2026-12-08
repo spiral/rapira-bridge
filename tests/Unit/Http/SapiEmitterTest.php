@@ -230,6 +230,8 @@ final class SapiEmitterTest
         Assert::same($sapi->chunks, []);
         // Whatever the failed response set must not stick to the one that replaces it.
         Assert::same($sapi->clears, 1);
+        // What the buffers hold would send the head ahead of the error response.
+        Assert::same($sapi->bufferCloses, 0);
         Assert::false($emitter->isCommitted());
     }
 
@@ -264,11 +266,16 @@ final class SapiEmitterTest
         Assert::same($sapi->statuses, $statuses);
     }
 
-    public function closesTheOutputBuffersOnce(): void
+    #[DataSet(['GET', 200, 'body'], 'body')]
+    #[DataSet(['HEAD', 200, 'body'], 'head response')]
+    #[DataSet(['GET', 204, ''], 'bodiless status')]
+    public function closesTheOutputBuffersOnceTheHeadIsSet(string $method, int $status, string $body): void
     {
-        $sapi = self::emit(new Response(200, [], 'body'));
+        $sapi = self::emit(new Response($status, [], $body), $method);
 
         Assert::same($sapi->bufferCloses, 1);
+        // Closing them sends what they hold, which would otherwise commit the head before the status is set.
+        Assert::same($sapi->statusesBeforeClose, 1);
     }
 
     public function headSentAheadOfTheResponseIsRefused(): void
