@@ -264,6 +264,34 @@ final class SapiEmitterTest
         Assert::same($sapi->statuses, $statuses);
     }
 
+    public function closesTheOutputBuffersOnce(): void
+    {
+        $sapi = self::emit(new Response(200, [], 'body'));
+
+        Assert::same($sapi->bufferCloses, 1);
+    }
+
+    public function headSentAheadOfTheResponseIsRefused(): void
+    {
+        $sapi = new RecordingSapi(sent: true);
+        $emitter = new SapiEmitter(8, $sapi);
+
+        try {
+            $emitter->emit(new Response(200, ['X-Test' => 'yes'], 'body'), 'GET');
+            Assert::fail('A response was emitted past the head.');
+        } catch (\RuntimeException $e) {
+            Assert::same(
+                $e->getMessage(),
+                'Unable to emit the response: output printed ahead of it has already sent the head.',
+            );
+        }
+
+        Assert::same($sapi->statuses, []);
+        Assert::same($sapi->headers, []);
+        Assert::same($sapi->chunks, []);
+        Assert::same($sapi->clears, 0);
+    }
+
     public function interimStatusIsRefusedBeforeAnythingIsWritten(): void
     {
         $sapi = new RecordingSapi();

@@ -57,6 +57,12 @@ final readonly class SapiEmitter
             \sprintf('An interim status %d cannot answer a request.', $status),
         );
 
+        // A buffer, of `output_buffering` for one, would hold back every chunk of a streamed body.
+        $this->sapi->closeBuffers();
+        $this->isCommitted() and throw new \RuntimeException(
+            'Unable to emit the response: output printed ahead of it has already sent the head.',
+        );
+
         try {
             $this->write($response, $status, $method);
         } catch (\Throwable $e) {

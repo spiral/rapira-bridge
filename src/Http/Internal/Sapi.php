@@ -33,6 +33,11 @@ interface Sapi
     public function headersSent(): bool;
 
     /**
+     * Closes the open output buffers, sending on what they hold, so the body goes to the SAPI unbuffered.
+     */
+    public function closeBuffers(): void;
+
+    /**
      * Sends a piece of the body to the client now.
      */
     public function write(string $chunk): void;

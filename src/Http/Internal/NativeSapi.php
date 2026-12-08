@@ -9,7 +9,7 @@ namespace Spiral\RapiraBridge\Http\Internal;
  *
  * @internal
  */
-final class NativeSapi implements Sapi
+final readonly class NativeSapi implements Sapi
 {
     #[\Override]
     public function status(int $code): void
@@ -33,6 +33,16 @@ final class NativeSapi implements Sapi
     public function headersSent(): bool
     {
         return \headers_sent();
+    }
+
+    #[\Override]
+    public function closeBuffers(): void
+    {
+        // The count is fixed up front: a buffer opened without the removable flag never closes, and a loop
+        // waiting for the level to drop would never end.
+        for ($count = \ob_get_level(); $count > 0; --$count) {
+            \ob_end_flush();
+        }
     }
 
     #[\Override]

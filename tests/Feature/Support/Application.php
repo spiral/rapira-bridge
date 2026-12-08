@@ -63,7 +63,7 @@ final readonly class Application
         $app->run(new Environment($env));
 
         // The CLI SAPI ignores the head and has sent it long before, with the output of the test run.
-        $sapi = new RecordingSapi(echo: true);
+        $sapi = new RecordingSapi(echo: true, perResponse: true);
         $container->bindSingleton(Sapi::class, $sapi);
 
         return new self($app, $container, $sapi);
