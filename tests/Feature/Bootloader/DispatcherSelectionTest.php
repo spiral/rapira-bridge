@@ -50,7 +50,7 @@ final class DispatcherSelectionTest
         );
     }
 
-    public function classicModeOutsideRapiraIsLeftToOtherDispatchers(): void
+    public function consoleProcessIsLeftToOtherDispatchers(): void
     {
         $app = Application::boot(Mode::Classic);
 
@@ -59,13 +59,15 @@ final class DispatcherSelectionTest
         $app->kernel->serve();
     }
 
-    #[DataSet([Mode::Classic, true, true], 'classic under Rapira')]
-    #[DataSet([Mode::Classic, false, false], 'classic outside Rapira')]
-    #[DataSet([Mode::Worker, true, true], 'worker')]
-    #[DataSet([Mode::Dispatcher, true, false], 'dispatcher')]
-    public function sapiDispatcherServesClassicAndWorkerModes(Mode $mode, bool $extension, bool $serves): void
+    #[DataSet([Mode::Classic, 'fastcgi', true], 'classic under Rapira or PHP-FPM')]
+    #[DataSet([Mode::Classic, 'cli-server', true], 'classic under the built-in server')]
+    #[DataSet([Mode::Classic, 'cli', false], 'console')]
+    #[DataSet([Mode::Classic, 'phpdbg', false], 'phpdbg')]
+    #[DataSet([Mode::Worker, 'fastcgi', true], 'worker')]
+    #[DataSet([Mode::Dispatcher, 'fastcgi', false], 'dispatcher')]
+    public function sapiDispatcherServesClassicAndWorkerModes(Mode $mode, string $sapi, bool $serves): void
     {
-        Assert::same(SapiDispatcher::canServe($mode, $extension), $serves);
+        Assert::same(SapiDispatcher::canServe($mode, $sapi), $serves);
     }
 
     public function missingHttpBootloaderInWorkerModeIsReported(): void

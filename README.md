@@ -26,7 +26,8 @@ The bridge serves HTTP in every Rapira mode:
 - **dispatcher** — one long-lived PHP process takes request/response exchanges from the host, runs each
   through the Spiral HTTP pipeline and writes the response back;
 - **worker** — one long-lived PHP process takes requests one after another through the SAPI superglobals;
-- **classic** — the application boots for every request, as under PHP-FPM.
+- **classic** — the application boots for every request, as under PHP-FPM. A request under PHP-FPM or another
+  web SAPI is served the same way, so the bridge takes the place of `spiral/sapi-bridge`.
 
 ## Get Started
 
@@ -117,8 +118,6 @@ rapira serve
 - With `spiral/sapi-bridge` in the same kernel, keep `HttpBootloader` among the `LOAD` bootloaders, not the app
   ones: `SapiBootloader` adds its dispatcher once `LOAD` has booted, and under Rapira, where `PHP_SAPI` is not
   `cli`, it takes every process it is asked about first.
-- The classic mode is served only under Rapira. Outside it the runtime reports the classic mode too, and the
-  process is left to other dispatchers, `spiral/sapi-bridge` under PHP-FPM for one.
 
 ## Testing
 

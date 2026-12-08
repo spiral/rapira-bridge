@@ -268,7 +268,7 @@ final class SapiDispatcherTest
 
         \ob_start();
         try {
-            // The kernel would not pick the dispatcher: outside Rapira the `rapira` extension is not loaded.
+            // The kernel would not pick the dispatcher: a test runs under the console SAPI.
             $app->container->runScope(
                 new Scope('http'),
                 static fn(SapiDispatcher $dispatcher) => $dispatcher->serve(),

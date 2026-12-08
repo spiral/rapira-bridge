@@ -18,7 +18,8 @@ use function Rapira\log;
 /**
  * Serves HTTP in Rapira {@see Mode::Classic} and {@see Mode::Worker}, where the request arrives through the
  * SAPI superglobals and the response leaves through `header()` and `echo`: one request per process in the
- * classic mode, one request per `Rapira\handle_request()` call in the worker mode.
+ * classic mode, one request per `Rapira\handle_request()` call in the worker mode. Any other web SAPI is served
+ * as the classic mode.
  *
  * @internal
  */
@@ -35,15 +36,16 @@ final readonly class SapiDispatcher implements DispatcherInterface
     ) {}
 
     /**
-     * Outside Rapira the runtime reports {@see Mode::Classic} too, so the classic mode is told apart by the
-     * extension: the SAPI name is no sign, the host has reported both `rapira` and `fastcgi`.
+     * Outside Rapira the runtime reports {@see Mode::Classic} too, so the classic mode is taken for any web
+     * request: PHP-FPM or `php -S` hands it over the same way. A console command, a RoadRunner worker or a
+     * test run is left to other dispatchers.
      *
-     * @param bool|null $extension Whether the Rapira extension is loaded; detected when null.
+     * @param string $sapi The SAPI the process runs under.
      */
-    public static function canServe(Mode $mode, ?bool $extension = null): bool
+    public static function canServe(Mode $mode, string $sapi = \PHP_SAPI): bool
     {
         return $mode === Mode::Worker
-            || ($mode === Mode::Classic && ($extension ?? \extension_loaded('rapira')));
+            || ($mode === Mode::Classic && !\in_array($sapi, ['cli', 'phpdbg'], true));
     }
 
     /**
