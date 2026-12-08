@@ -102,6 +102,9 @@ rapira serve
   - In the worker and classic modes the request comes from the superglobals, and the response leaves through
     `header()` and `echo`: a small body in one write, a large one, or one of unknown size, streamed in chunks,
     each flushed at once. The client gets the response before the application is finalized.
+- A body is read and written in chunks of `chunkSize` from the Spiral HTTP config (`app/config/http.php`); a
+  body of known size up to it goes out in one write. Unset, it is 8 MiB in the dispatcher mode and 2 MiB in the
+  worker and classic modes.
 - Requests are served one at a time, and the application is finalized after each of them.
 - A failure in the handler, or in the response body before the head went out, is reported to the exception
   handler and answered with `500` — with the error details outside the production environment. A failure after

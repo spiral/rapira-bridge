@@ -16,6 +16,7 @@ use Rapira\Sdk\Testing\Double\Http\FakeHttpDispatcher;
 use Spiral\Exceptions\ExceptionHandler;
 use Spiral\Exceptions\ExceptionHandlerInterface;
 use Spiral\Exceptions\Verbosity;
+use Spiral\Http\Config\HttpConfig;
 use Spiral\RapiraBridge\Tests\App\Support\Finalizations;
 use Spiral\RapiraBridge\Tests\Feature\Support\Application;
 use Testo\Assert;
@@ -30,6 +31,17 @@ final class DispatcherTest
     public function resetRuntime(): void
     {
         FakeRuntime::reset();
+    }
+
+    public function writesTheBodyInChunksOfTheConfiguredSize(): void
+    {
+        $exchange = FakeExchange::for('/hello');
+        $app = Application::boot(Mode::Dispatcher, new FakeHttpDispatcher($exchange));
+        $app->container->bindSingleton(HttpConfig::class, new HttpConfig(['chunkSize' => 4]));
+
+        $app->kernel->serve();
+
+        Assert::same($exchange->chunks, ['Hell', 'o, w', 'orld']);
     }
 
     public function servesEveryExchangeUntilDrained(): void

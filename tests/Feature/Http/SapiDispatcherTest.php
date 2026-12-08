@@ -10,6 +10,7 @@ use Rapira\Mode;
 use Rapira\Sdk\Testing\Double\FakeRuntime;
 use Spiral\Core\Scope;
 use Spiral\Exceptions\ExceptionHandler;
+use Spiral\Http\Config\HttpConfig;
 use Spiral\RapiraBridge\Http\Internal\SapiDispatcher;
 use Spiral\RapiraBridge\Tests\App\Support\Finalizations;
 use Spiral\RapiraBridge\Tests\Feature\Support\Application;
@@ -42,6 +43,17 @@ final class SapiDispatcherTest
         Assert::same($runtime->outputs, ['Hello, first', 'Hello, second']);
         Assert::same($runtime->finishedRequests, 2);
         Assert::same($app->container->get(Finalizations::class)->count, 2);
+    }
+
+    public function writesTheBodyInChunksOfTheConfiguredSize(): void
+    {
+        $runtime = self::worker()->queue('GET', '/hello');
+        $app = Application::bootIn($runtime);
+        $app->container->bindSingleton(HttpConfig::class, new HttpConfig(['chunkSize' => 4]));
+
+        $app->kernel->serve();
+
+        Assert::same($app->sapi->chunks, ['Hell', 'o, w', 'orld']);
     }
 
     public function passesTheRequestToTheApplication(): void

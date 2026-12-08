@@ -15,6 +15,7 @@ use Rapira\Sdk\Http\DispatcherRequestFactory;
 use Spiral\Attribute\DispatcherScope;
 use Spiral\Boot\DispatcherInterface;
 use Spiral\Boot\FinalizerInterface;
+use Spiral\Http\Config\HttpConfig;
 use Spiral\Http\Http;
 
 /**
@@ -29,13 +30,19 @@ use Spiral\Http\Http;
 #[DispatcherScope(scope: 'http')]
 final readonly class Dispatcher implements DispatcherInterface
 {
+    /** @var positive-int */
+    private int $bufferSize;
+
     public function __construct(
         private HttpDispatcher $dispatcher,
         private DispatcherRequestFactory $requestFactory,
         private Http $http,
         private ErrorResponder $errors,
         private FinalizerInterface $finalizer,
-    ) {}
+        HttpConfig $config,
+    ) {
+        $this->bufferSize = BufferSize::from($config, ExchangeEmitter::DEFAULT_BUFFER_SIZE);
+    }
 
     public static function canServe(Mode $mode, ContainerInterface $container): bool
     {
@@ -82,7 +89,7 @@ final readonly class Dispatcher implements DispatcherInterface
                 $response = $this->errors->respond($e);
             }
 
-            $emitter = new ExchangeEmitter($exchange);
+            $emitter = new ExchangeEmitter($exchange, $this->bufferSize);
             try {
                 $emitter->emit($response);
             } catch (WorkDiscardedException) {

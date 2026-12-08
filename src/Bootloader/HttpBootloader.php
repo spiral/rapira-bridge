@@ -13,10 +13,13 @@ use Rapira\Sdk\Http\SapiRequestFactory;
 use Spiral\Boot\Bootloader\Bootloader;
 use Spiral\Boot\KernelInterface;
 use Spiral\Bootloader\Http\HttpBootloader as BaseHttpBootloader;
+use Spiral\Http\Config\HttpConfig;
+use Spiral\RapiraBridge\Http\Internal\BufferSize;
 use Spiral\RapiraBridge\Http\Internal\Dispatcher;
 use Spiral\RapiraBridge\Http\Internal\NativeSapi;
 use Spiral\RapiraBridge\Http\Internal\Sapi;
 use Spiral\RapiraBridge\Http\Internal\SapiDispatcher;
+use Spiral\RapiraBridge\Http\Internal\SapiEmitter;
 
 /**
  * Serves the Spiral HTTP application in every Rapira mode: classic, worker and dispatcher.
@@ -50,6 +53,10 @@ final class HttpBootloader extends Bootloader
                 StreamFactoryInterface $streams,
             ): SapiRequestFactory => new SapiRequestFactory($requests, $uris, $uploads, $streams),
             Sapi::class => NativeSapi::class,
+            SapiEmitter::class => static fn(HttpConfig $config, Sapi $sapi): SapiEmitter => new SapiEmitter(
+                BufferSize::from($config, SapiEmitter::DEFAULT_BUFFER_SIZE),
+                $sapi,
+            ),
         ];
     }
 
