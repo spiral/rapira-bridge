@@ -7,6 +7,7 @@ namespace Spiral\RapiraBridge\Tests\Unit\Http;
 use Nyholm\Psr7\Response;
 use Nyholm\Psr7\Stream;
 use Psr\Http\Message\ResponseInterface;
+use Spiral\Http\Stream\GeneratorStream;
 use Spiral\RapiraBridge\Http\Internal\SapiEmitter;
 use Spiral\RapiraBridge\Tests\App\Support\ScriptedStream;
 use Testo\Assert;
@@ -228,6 +229,33 @@ final class SapiEmitterTest
         Assert::same($this->status, $status);
         Assert::same($this->headers, []);
         Assert::same($output, '');
+    }
+
+    public function bodyOutputLeftInABufferIsKeptWithoutItsHandler(): void
+    {
+        $body = new GeneratorStream((static function (): \Generator {
+            yield 'one,';
+            // A handler that ran would show in the output.
+            \ob_start(static fn(string $buffer): string => \strtoupper($buffer));
+            yield 'two';
+        })());
+
+        $output = $this->emit(new Response(200, [], $body));
+
+        Assert::same($output, 'one,two');
+    }
+
+    public function bodyThatClosedTheBufferOfTheEmitterClosesNoOther(): void
+    {
+        $body = new GeneratorStream((static function (): \Generator {
+            \ob_end_clean();
+            yield 'late';
+        })());
+
+        // The helper checks the buffer level it emitted at.
+        $output = $this->emit(new Response(200, [], $body));
+
+        Assert::same($output, 'late');
     }
 
     public function headResponseDropsDeclaredLengthWithTrailingNewline(): void

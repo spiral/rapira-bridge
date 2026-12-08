@@ -120,9 +120,15 @@ final readonly class SapiEmitter
             throw $e;
         }
 
+        // A body may leave buffers open or close the emitter's own: their output is part of it, but flushing them
+        // would run their handlers.
+        $output = '';
         while (\ob_get_level() > $level) {
-            \ob_end_flush();
+            $output = (string) \ob_get_contents() . $output;
+            \ob_end_clean();
         }
+        /** @psalm-suppress ForbiddenCode The SAPI takes the body as output. */
+        echo $output;
     }
 
     private function writeBody(StreamInterface $body): void

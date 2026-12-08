@@ -21,6 +21,9 @@
         "TrueValue": {
             "ignore": ["Spiral\\RapiraBridge\\Http\\Internal\\SapiDispatcher::handle"]
         },
+        "FalseValue": {
+            "ignore": ["Spiral\\RapiraBridge\\Http\\Internal\\SapiDispatcher::serve"]
+        },
         // In `emit()` the declared length ends up interpolated into the header line, where an int reads the same;
         // in `discardOutput()` `ob_get_contents()` returns false only without a buffer, and the loop runs only over open ones.
         "CastString": {

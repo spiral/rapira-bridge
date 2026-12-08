@@ -48,6 +48,8 @@ final readonly class SapiDispatcher implements DispatcherInterface
 
     /**
      * Serves the request of the process, or in the worker mode every request until the host hands out no more.
+     *
+     * @throws \Throwable What failed while answering or finalizing a request.
      */
     #[\Override]
     public function serve(): void
@@ -57,7 +59,20 @@ final readonly class SapiDispatcher implements DispatcherInterface
             return;
         }
 
-        while (handle_request($this->handle(...)));
+        // The host hands a failure out of the handler to the exception handler of the application and goes on
+        // serving, on state that can no longer be trusted. So the loop stops on it, and the process ends with it.
+        $failure = null;
+        $handler = function () use (&$failure): bool {
+            try {
+                return $this->handle();
+            } catch (\Throwable $e) {
+                $failure = $e;
+                return false;
+            }
+        };
+        while (handle_request($handler) && $failure === null);
+
+        $failure === null or throw $failure;
     }
 
     /**
@@ -82,8 +97,7 @@ final readonly class SapiDispatcher implements DispatcherInterface
 
     /**
      * A failure of the application or of its response is answered with an error response. What fails while
-     * answering or finalizing is thrown, the status set to a bare `500` while it still can be: in the worker
-     * mode that is a fatal error, and the host replaces the worker, whose state can no longer be trusted.
+     * answering or finalizing is thrown, the status set to a bare `500` while it still can be.
      */
     private function handle(): bool
     {
@@ -128,7 +142,8 @@ final readonly class SapiDispatcher implements DispatcherInterface
         try {
             $this->emitter->emit($this->errors->respond($e), $method);
         } catch (\Throwable $e) {
-            // The error response failed too, output sent ahead of it for one: the host answers whatever is left.
+            // The error response failed too, or reporting the first failure did: a bare `500` is all that is left.
+            $this->emitter->fail();
             $this->errors->report($e);
         }
     }

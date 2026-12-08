@@ -10,6 +10,7 @@ use Rapira\LogLevel;
 use Rapira\Mode;
 use Rapira\Sdk\Testing\Double\FakeRuntime;
 use Spiral\Core\Scope;
+use Spiral\Exceptions\ExceptionHandler;
 use Spiral\RapiraBridge\Http\Internal\SapiDispatcher;
 use Spiral\RapiraBridge\Http\Internal\SapiEmitter;
 use Spiral\RapiraBridge\Tests\App\Support\Finalizations;
@@ -91,9 +92,11 @@ final class SapiDispatcherTest
         Assert::string($runtime->outputs[0])->contains('Failure after the head went out');
     }
 
-    public function failureThatEscapesStillFinalizesTheRequest(): void
+    public function failureThatEscapesFinalizesTheRequestAndEndsTheWorker(): void
     {
-        $runtime = self::worker()->queue('GET', '/fail');
+        $runtime = self::worker()
+            ->queue('GET', '/fail')
+            ->queue('GET', '/hello');
         $app = Application::bootIn($runtime);
         $app->container->bindSingleton(ResponseFactoryInterface::class, new class implements ResponseFactoryInterface {
             public function createResponse(int $code = 200, string $reasonPhrase = ''): ResponseInterface
@@ -124,6 +127,47 @@ final class SapiDispatcherTest
         // The buffer opened for the request is closed on the way out.
         Assert::same(\ob_get_level(), $level);
         Assert::same($statuses, [500]);
+        // The host would hand the failure to the exception handler and go on serving with this state.
+        Assert::same($runtime->servedRequests, 1);
+    }
+
+    public function failingErrorResponseOfFailedBodyIsAnsweredWithBareServerError(): void
+    {
+        $runtime = self::worker()->queue('GET', '/partial');
+        $app = Application::bootIn($runtime);
+        $responses = $app->container->get(ResponseFactoryInterface::class);
+        // The application gets its response; the error response for its failing body cannot be built.
+        $app->container->bindSingleton(ResponseFactoryInterface::class, new readonly class($responses) implements ResponseFactoryInterface {
+            public function __construct(
+                private ResponseFactoryInterface $responses,
+            ) {}
+
+            public function createResponse(int $code = 200, string $reasonPhrase = ''): ResponseInterface
+            {
+                $code === 500 and throw new \LogicException('No error responses today.');
+
+                return $this->responses->createResponse($code, $reasonPhrase);
+            }
+        });
+        $statuses = [];
+        $app->container->bindSingleton(SapiEmitter::class, new SapiEmitter(
+            status: static function (int $status) use (&$statuses): void {
+                $statuses[] = $status;
+            },
+            headersSent: static fn(): bool => false,
+        ));
+        $reported = [];
+        $app->container->get(ExceptionHandler::class)->addReporter(
+            static function (\Throwable $e) use (&$reported): void {
+                $reported[] = $e->getMessage();
+            },
+        );
+
+        $app->kernel->serve();
+
+        Assert::same($statuses, [500]);
+        Assert::same($runtime->outputs, ['']);
+        Assert::same($reported, ['Failure after the head went out', 'No error responses today.']);
     }
 
     public function hidesErrorDetailsInProduction(): void
