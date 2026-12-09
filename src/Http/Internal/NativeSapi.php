@@ -52,4 +52,11 @@ final readonly class NativeSapi implements Sapi
         echo $chunk;
         \flush();
     }
+
+    #[\Override]
+    public function finishRequest(): void
+    {
+        // Outside Rapira the first does nothing: PHP-FPM is asked the same.
+        \rapira_finish_request() or (\function_exists('fastcgi_finish_request') && \fastcgi_finish_request());
+    }
 }

@@ -41,4 +41,10 @@ interface Sapi
      * Sends a piece of the body to the client now.
      */
     public function write(string $chunk): void;
+
+    /**
+     * Sends the response to the client and closes the connection; {@see \rapira_finish_request()} and
+     * {@see \fastcgi_finish_request()}. A SAPI with neither sends it once the process ends the request.
+     */
+    public function finishRequest(): void;
 }
