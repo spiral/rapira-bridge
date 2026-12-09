@@ -38,9 +38,14 @@ final readonly class NativeSapi implements Sapi
     #[\Override]
     public function closeBuffers(): void
     {
-        // The count is fixed up front: a buffer opened without the removable flag never closes, and a loop
-        // waiting for the level to drop would never end.
-        for ($count = \ob_get_level(); $count > 0; --$count) {
+        // Closing stops at the first buffer opened without the removable flag: `ob_end_flush()` on it only raises
+        // a notice, and the buffers under it cannot be reached.
+        $buffers = \ob_get_status(true);
+        for ($i = \count($buffers) - 1; $i >= 0; --$i) {
+            if (($buffers[$i]['flags'] & \PHP_OUTPUT_HANDLER_REMOVABLE) === 0) {
+                return;
+            }
+
             \ob_end_flush();
         }
     }
