@@ -46,10 +46,10 @@ final class ExchangeEmitter
             \sprintf('An interim status %d cannot answer a request.', $status),
         );
 
-        [$headers, $declared] = $this->collectHeaders($response);
+        [$headers, $declared] = ResponseMeta::splitContentLength($response);
         $body = $response->getBody();
         $readable = $body->isReadable();
-        $size = $readable ? $this->remainingSize($body) : 0;
+        $size = $readable ? ResponseMeta::remainingSize($body) : 0;
 
         if ($this->isBodiless($status)) {
             // The host drops the body. A HEAD response keeps the declared length, which must be the one a GET
@@ -129,29 +129,6 @@ final class ExchangeEmitter
     }
 
     /**
-     * The bytes left to read; null when the stream does not know.
-     *
-     * @return int<0, max>|null
-     */
-    private function remainingSize(StreamInterface $body): ?int
-    {
-        $seekable = $body->isSeekable();
-        $seekable and $body->rewind();
-
-        $size = $body->getSize();
-        if ($size === null) {
-            return null;
-        }
-
-        try {
-            // A non-seekable body may have been partly read already, by a middleware for one.
-            return \max(0, $seekable ? $size : $size - $body->tell());
-        } catch (\RuntimeException) {
-            return null;
-        }
-    }
-
-    /**
      * @param int<100, 599> $status
      * @param array<non-empty-string, list<string>> $headers
      */
@@ -168,32 +145,5 @@ final class ExchangeEmitter
     {
         // The method is case-sensitive, and so is the host: `head` is an extension method with a body.
         return $status === 204 || $status === 304 || $this->exchange->getRequest()->method === 'HEAD';
-    }
-
-    /**
-     * @return array{array<non-empty-string, list<string>>, int<0, max>|null} The headers without
-     *         `content-length`, and the length the application declared, when it is a valid one.
-     */
-    private function collectHeaders(ResponseInterface $response): array
-    {
-        $headers = [];
-        $declared = null;
-        /**
-         * @var non-empty-string $name
-         * @var list<string> $values
-         */
-        foreach ($response->getHeaders() as $name => $values) {
-            if (\strtolower($name) !== 'content-length') {
-                $headers[$name] = $values;
-                continue;
-            }
-
-            if (\count($values) === 1 && \preg_match('/^\d{1,18}$/D', $values[0]) === 1) {
-                $declared = (int) $values[0];
-            }
-        }
-
-        /** @var int<0, max>|null $declared */
-        return [$headers, $declared];
     }
 }

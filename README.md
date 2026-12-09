@@ -21,8 +21,13 @@
 Runs a [Spiral](https://spiral.dev) application under [Rapira](https://rapira.rs), the PHP application server
 written in Rust.
 
-The bridge serves HTTP in Rapira's **dispatcher mode**: one long-lived PHP process takes request/response
-exchanges from the host, runs each through the Spiral HTTP pipeline and writes the response back.
+The bridge serves HTTP in every Rapira mode:
+
+- **dispatcher** — one long-lived PHP process takes request/response exchanges from the host, runs each
+  through the Spiral HTTP pipeline and writes the response back;
+- **worker** — one long-lived PHP process takes requests one after another through the SAPI superglobals;
+- **classic** — the application boots for every request, as under PHP-FPM. A request under PHP-FPM or another
+  web SAPI is served the same way, so the bridge takes the place of `spiral/sapi-bridge`.
 
 ## Get Started
 
@@ -68,7 +73,7 @@ require __DIR__ . '/vendor/autoload.php';
 Kernel::create(directories: ['root' => __DIR__])->run()?->serve();
 ```
 
-Point the Rapira pool at it in dispatcher mode:
+Point the Rapira pool at it in the mode of your choice:
 
 ```toml
 # rapira.toml
@@ -77,7 +82,7 @@ listen = "0.0.0.0:8080"
 
 [http.pool]
 entrypoint = "app.php"
-mode = "dispatcher"
+mode = "dispatcher" # or "worker", or "classic"
 ```
 
 ```bash
@@ -87,25 +92,37 @@ rapira serve
 ## What the bridge does
 
 - `RapiraBootloader` exposes the runtime to the container: `Rapira\Mode`, `Rapira\Dispatcher` and
-  `Rapira\Http\HttpDispatcher`. When the pool hands the process a dispatcher no bootloader serves, it fails
-  with a hint which bootloader is missing.
-- `HttpBootloader` registers the HTTP dispatcher. It hydrates a PSR-7 request from each exchange with
-  [`rapira/http`](https://github.com/rapira-rs/http-php), runs it through `Spiral\Http\Http` and writes the
-  response into the exchange: a small body in one write, a large one streamed in chunks.
+  `Rapira\Http\HttpDispatcher`. When the pool hands the process work no bootloader serves, it fails with a
+  hint which bootloader is missing.
+- `HttpBootloader` registers the HTTP dispatchers, and the kernel picks the one for the mode the host
+  launched the process in. Both build the PSR-7 request with [`rapira/http`](https://github.com/rapira-rs/http-php)
+  and run it through `Spiral\Http\Http`.
+  - In the dispatcher mode the request comes from an exchange, and the response is written back into it: a
+    small body in one write, a large one streamed in chunks.
+  - In the worker and classic modes the request comes from the superglobals, and the response leaves through
+    `header()` and `echo`: a small body in one write, a large one, or one of unknown size, streamed in chunks,
+    each flushed at once. The client gets the response before the application is finalized.
+- A body is read and written in chunks of `chunkSize` from the Spiral HTTP config (`app/config/http.php`); a
+  body of known size up to it goes out in one write. Unset, it is 8 MiB in the dispatcher mode and 2 MiB in the
+  worker and classic modes.
 - Requests are served one at a time, and the application is finalized after each of them.
 - A failure in the handler, or in the response body before the head went out, is reported to the exception
-  handler and answered with `500` — with the error details outside the production environment. A failure
-  after the head went out leaves the response unfinished, and the host breaks the connection.
+  handler and answered with `500` — with the error details outside the production environment. A failure after
+  the head went out is only reported: in the dispatcher mode the host breaks the connection, in the worker and
+  classic modes the response ends where the body failed.
 - A response to `HEAD` declares the length of the body a `GET` would get, without sending it — when the body
   knows its size or the application declared `Content-Length`.
 
 ## Limitations
 
-- Only the dispatcher mode is served. The worker mode is reported as unsupported; the classic mode is a plain
-  SAPI request and is left to other dispatchers.
-- The kernel serves with the first dispatcher that accepts the process. Under Rapira `PHP_SAPI` is not `cli`,
-  so a SAPI dispatcher (`spiral/sapi-bridge`) loaded before `HttpBootloader` takes the process over: keep it
-  after, or out of a kernel that runs under Rapira.
+- In the worker and classic modes PHP appends `;charset=UTF-8` to a `text/*` content type that names no charset.
+- In the worker and classic modes output printed outside the response, such as a debug `echo` in a middleware,
+  goes out ahead of it, as under PHP-FPM: the response is refused and the failure reported. Catching such
+  output is the job of a middleware. Output buffers still open when the response goes out, such as the one of
+  `output_buffering`, are closed first, so a streamed body is not held back.
+- With `spiral/sapi-bridge` in the same kernel, keep `HttpBootloader` among the `LOAD` bootloaders, not the app
+  ones: `SapiBootloader` adds its dispatcher once `LOAD` has booted, and under Rapira, where `PHP_SAPI` is not
+  `cli`, it takes every process it is asked about first.
 
 ## Testing
 

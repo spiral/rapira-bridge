@@ -59,6 +59,11 @@ final class Http
         $body = \curl_exec($curl);
         $body === false and throw new \RuntimeException(\sprintf('Request to %s failed: %s', $url, \curl_error($curl)));
 
-        return new Response((int) \curl_getinfo($curl, \CURLINFO_HTTP_CODE), (string) $body, $headers);
+        return new Response(
+            (int) \curl_getinfo($curl, \CURLINFO_HTTP_CODE),
+            (string) $body,
+            $headers,
+            (float) \curl_getinfo($curl, \CURLINFO_STARTTRANSFER_TIME),
+        );
     }
 }

@@ -38,10 +38,17 @@ final class Endpoints implements RequestHandlerInterface
                 ->withAddedHeader('Set-Cookie', 'second=2')
                 ->withHeader('Content-Length', '1000'),
             '/status' => $this->text('', (int) ($query['code'] ?? 200)),
+            '/untyped' => $this->text('untyped')->withoutHeader('Content-Type'),
+            '/accepted' => $this->text('queued', 202)->withHeader('Location', '/jobs/1'),
             '/large' => $this->text(\str_repeat('x', (int) ($query['size'] ?? 0))),
             '/generator' => $this->responses->createResponse()->withBody(new GeneratorStream((static function (): \Generator {
                 yield 'one,';
                 yield 'two';
+            })())),
+            '/slow' => $this->responses->createResponse()->withBody(new GeneratorStream((static function (): \Generator {
+                yield 'first,';
+                \usleep(1_000_000);
+                yield 'second';
             })())),
             '/fail' => throw new \RuntimeException('Failure while handling the request'),
             '/broken-body' => $this->responses->createResponse()->withBody(
