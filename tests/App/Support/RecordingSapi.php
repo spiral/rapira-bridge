@@ -34,6 +34,9 @@ final class RecordingSapi implements Sapi
     /** How many statuses were set when the buffers last were closed. */
     public ?int $statusesBeforeClose = null;
 
+    /** Number of {@see finishRequest()} calls. */
+    public int $finishes = 0;
+
     /** The request of {@see $runtime} the head belongs to. */
     private int $request = 0;
 
@@ -94,5 +97,12 @@ final class RecordingSapi implements Sapi
         if ($this->echo) {
             echo $chunk;
         }
+    }
+
+    #[\Override]
+    public function finishRequest(): void
+    {
+        ++$this->finishes;
+        $this->runtime === null or \rapira_finish_request();
     }
 }

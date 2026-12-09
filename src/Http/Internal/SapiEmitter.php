@@ -47,6 +47,14 @@ final readonly class SapiEmitter
     }
 
     /**
+     * Sends the response to the client and closes the connection, while the process goes on.
+     */
+    public function finish(): void
+    {
+        $this->sapi->finishRequest();
+    }
+
+    /**
      * @param string $method The method of the request the response answers.
      */
     public function emit(ResponseInterface $response, string $method): void

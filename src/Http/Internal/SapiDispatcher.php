@@ -100,7 +100,7 @@ final readonly class SapiDispatcher implements DispatcherInterface
             }
 
             // The client gets the response now, not after the application is finalized.
-            \rapira_finish_request();
+            $this->emitter->finish();
         } catch (\Throwable $e) {
             // Otherwise the client gets a `200` with nothing in it.
             $this->emitter->fail();
