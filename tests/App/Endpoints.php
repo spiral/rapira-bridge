@@ -41,6 +41,7 @@ final class Endpoints implements RequestHandlerInterface
             '/untyped' => $this->text('untyped')->withoutHeader('Content-Type'),
             '/empty' => $this->responses->createResponse(204)->withoutHeader('Content-Type'),
             '/buffered' => $this->buffered(),
+            '/printed' => $this->printed(),
             '/accepted' => $this->text('queued', 202)->withHeader('Location', '/jobs/1'),
             '/large' => $this->text(\str_repeat('x', (int) ($query['size'] ?? 0))),
             '/generator' => $this->responses->createResponse()->withBody(new GeneratorStream((static function (): \Generator {
@@ -73,6 +74,18 @@ final class Endpoints implements RequestHandlerInterface
         echo 'stray,';
 
         return $this->text('body')->withHeader('X-Kept', 'yes');
+    }
+
+    /**
+     * Prints straight to the client, as a debug `echo` would: the head goes out typed by PHP, ahead of the response.
+     */
+    private function printed(): ResponseInterface
+    {
+        /** @psalm-suppress ForbiddenCode The output is what the endpoint is about. */
+        echo 'printed';
+        \flush();
+
+        return $this->text('refused');
     }
 
     private function echo(ServerRequestInterface $request): ResponseInterface
