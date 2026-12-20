@@ -30,6 +30,18 @@ final readonly class NativeSapi implements Sapi
     }
 
     #[\Override]
+    public function dropDefaultType(): void
+    {
+        \ini_set('default_mimetype', '');
+    }
+
+    #[\Override]
+    public function restoreDefaultType(): void
+    {
+        \ini_restore('default_mimetype');
+    }
+
+    #[\Override]
     public function headersSent(): bool
     {
         return \headers_sent();

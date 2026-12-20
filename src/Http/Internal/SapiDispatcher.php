@@ -36,14 +36,17 @@ final readonly class SapiDispatcher implements DispatcherInterface
     /**
      * Outside Rapira the runtime reports {@see Mode::Classic} too, so the classic mode is taken for any web
      * request: PHP-FPM or `php -S` hands it over the same way. A console command, a RoadRunner worker or a
-     * test run is left to other dispatchers.
+     * test run is left to other dispatchers, and so is a CLI-like SAPI such as `micro`, which carries no
+     * request. In the console `$_SERVER` holds the environment, so the request alone does not tell.
      *
      * @param string $sapi The SAPI the process runs under.
      */
     public static function canServe(Mode $mode, string $sapi = \PHP_SAPI): bool
     {
         return $mode === Mode::Worker
-            || ($mode === Mode::Classic && !\in_array($sapi, ['cli', 'phpdbg'], true));
+            || ($mode === Mode::Classic
+                && !\in_array($sapi, ['cli', 'phpdbg'], true)
+                && isset($_SERVER['REQUEST_METHOD']));
     }
 
     /**
@@ -68,6 +71,8 @@ final readonly class SapiDispatcher implements DispatcherInterface
             } catch (\Throwable $e) {
                 $failure = $e;
                 return false;
+            } finally {
+                $this->emitter->reset();
             }
         };
         while (handle_request($handler) && $failure === null);
@@ -106,8 +111,6 @@ final readonly class SapiDispatcher implements DispatcherInterface
             $this->emitter->fail();
             throw $e;
         } finally {
-            // The emitter clears it for a response without a type; the next request starts from the default.
-            \ini_restore('default_mimetype');
             $this->finalizer->finalize(false);
         }
 
@@ -118,10 +121,10 @@ final readonly class SapiDispatcher implements DispatcherInterface
     {
         try {
             $this->emitter->emit($this->errors->respond($e), $method);
-        } catch (\Throwable $e) {
+        } catch (\Throwable $failure) {
             // The error response failed too, or reporting the first failure did: a bare `500` is all that is left.
             $this->emitter->fail();
-            $this->errors->report($e);
+            $this->errors->report($failure);
         }
     }
 }

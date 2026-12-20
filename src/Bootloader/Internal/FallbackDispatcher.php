@@ -48,7 +48,6 @@ final readonly class FallbackDispatcher implements DispatcherInterface
     #[\Override]
     public function serve(): never
     {
-        // The worker mode serves only HTTP requests.
         $this->mode === Mode::Worker and throw new DispatcherNotFoundException(
             \sprintf(self::WORKER_ERROR, HttpBootloader::class),
         );

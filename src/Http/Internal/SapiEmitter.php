@@ -56,6 +56,15 @@ final readonly class SapiEmitter
     }
 
     /**
+     * Readies the SAPI for the next request of a worker: an untyped response must not leave it without the
+     * default content type.
+     */
+    public function reset(): void
+    {
+        $this->sapi->restoreDefaultType();
+    }
+
+    /**
      * @param string $method The method of the request the response answers.
      */
     public function emit(ResponseInterface $response, string $method): void
@@ -107,6 +116,7 @@ final readonly class SapiEmitter
         if ($size !== null && $size <= $this->bufferSize) {
             // Read before the head is set: a body that fails to render can still be replaced.
             $contents = $body->getContents();
+            $headers['Content-Length'] = [(string) \strlen($contents)];
             $this->writeHead($status, $headers, $typed);
             $contents === '' or $this->sapi->write($contents);
             return;
@@ -156,8 +166,7 @@ final readonly class SapiEmitter
                 $replace = false;
             }
         }
-        // Otherwise PHP sends its default `text/html`; neither `header_remove()` nor an empty header drops it.
-        $typed or \ini_set('default_mimetype', '');
+        $typed or $this->sapi->dropDefaultType();
 
         // After the headers: PHP turns a `Location` header into a redirect unless the status is 201 or 3xx.
         $this->sapi->status($status);

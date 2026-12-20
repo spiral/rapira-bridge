@@ -28,6 +28,9 @@ final class RecordingSapi implements Sapi
     /** @var list<string> */
     public array $chunks = [];
 
+    /** Whether PHP is kept from adding its default content type, as {@see dropDefaultType()} asks. */
+    public bool $untyped = false;
+
     /** Number of {@see closeBuffers()} calls. */
     public int $bufferCloses = 0;
 
@@ -69,6 +72,18 @@ final class RecordingSapi implements Sapi
     public function clearHeaders(): void
     {
         ++$this->clears;
+    }
+
+    #[\Override]
+    public function dropDefaultType(): void
+    {
+        $this->untyped = true;
+    }
+
+    #[\Override]
+    public function restoreDefaultType(): void
+    {
+        $this->untyped = false;
     }
 
     #[\Override]

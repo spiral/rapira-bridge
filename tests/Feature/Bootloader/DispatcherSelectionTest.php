@@ -59,15 +59,28 @@ final class DispatcherSelectionTest
         $app->kernel->serve();
     }
 
-    #[DataSet([Mode::Classic, 'fastcgi', true], 'classic under Rapira or PHP-FPM')]
-    #[DataSet([Mode::Classic, 'cli-server', true], 'classic under the built-in server')]
-    #[DataSet([Mode::Classic, 'cli', false], 'console')]
-    #[DataSet([Mode::Classic, 'phpdbg', false], 'phpdbg')]
-    #[DataSet([Mode::Worker, 'fastcgi', true], 'worker')]
-    #[DataSet([Mode::Dispatcher, 'fastcgi', false], 'dispatcher')]
-    public function sapiDispatcherServesClassicAndWorkerModes(Mode $mode, string $sapi, bool $serves): void
-    {
-        Assert::same(SapiDispatcher::canServe($mode, $sapi), $serves);
+    #[DataSet([Mode::Classic, 'fastcgi', true, true], 'classic under Rapira or PHP-FPM')]
+    #[DataSet([Mode::Classic, 'cli-server', true, true], 'classic under the built-in server')]
+    #[DataSet([Mode::Classic, 'micro', false, false], 'CLI-like SAPI')]
+    #[DataSet([Mode::Classic, 'cli', true, false], 'console with the request in its environment')]
+    #[DataSet([Mode::Classic, 'phpdbg', true, false], 'phpdbg')]
+    #[DataSet([Mode::Worker, 'fastcgi', false, true], 'worker between requests')]
+    #[DataSet([Mode::Dispatcher, 'fastcgi', true, false], 'dispatcher')]
+    public function sapiDispatcherServesClassicAndWorkerModes(
+        Mode $mode,
+        string $sapi,
+        bool $request,
+        bool $serves,
+    ): void {
+        $server = $_SERVER;
+        unset($_SERVER['REQUEST_METHOD']);
+        $request and $_SERVER['REQUEST_METHOD'] = 'GET';
+
+        try {
+            Assert::same(SapiDispatcher::canServe($mode, $sapi), $serves);
+        } finally {
+            $_SERVER = $server;
+        }
     }
 
     public function missingHttpBootloaderInWorkerModeIsReported(): void

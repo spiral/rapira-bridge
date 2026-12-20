@@ -28,6 +28,17 @@ interface Sapi
     public function clearHeaders(): void;
 
     /**
+     * Keeps PHP from adding its `default_mimetype` to a response that names no type. Neither `header_remove()`
+     * nor an empty header drops it.
+     */
+    public function dropDefaultType(): void;
+
+    /**
+     * Restores `default_mimetype` for the next request of the process.
+     */
+    public function restoreDefaultType(): void;
+
+    /**
      * Whether the head went out, so the status and headers can no longer change; {@see \headers_sent()}.
      */
     public function headersSent(): bool;

@@ -213,16 +213,34 @@ final class SapiDispatcherTest
     public function restoresTheDefaultContentTypeAfterTheRequest(): void
     {
         $runtime = self::worker()->queue('GET', '/untyped');
-        $default = \ini_set('default_mimetype', 'text/html');
+        $app = Application::bootIn($runtime);
 
+        $app->kernel->serve();
+
+        Assert::same($runtime->outputs, ['untyped']);
+        Assert::false($app->sapi->untyped);
+    }
+
+    public function leavesTheDefaultContentTypeOfClassicProcessToItsEnd(): void
+    {
+        $app = Application::boot(Mode::Classic);
+        $saved = [$_SERVER, $_GET];
+        $_SERVER = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/untyped', 'HTTP_HOST' => 'localhost'];
+        $_GET = [];
+
+        \ob_start();
         try {
-            Application::bootIn($runtime)->kernel->serve();
-
-            Assert::same($runtime->outputs, ['untyped']);
-            Assert::same(\ini_get('default_mimetype'), (string) \ini_get_all()['default_mimetype']['global_value']);
+            $app->container->runScope(
+                new Scope('http'),
+                static fn(SapiDispatcher $dispatcher) => $dispatcher->serve(),
+            );
         } finally {
-            \ini_set('default_mimetype', (string) $default);
+            \ob_end_clean();
+            [$_SERVER, $_GET] = $saved;
         }
+
+        // Restored before the head went out at the end of the process, it would type the response after all.
+        Assert::true($app->sapi->untyped);
     }
 
     public function servesTheSingleRequestOfClassicProcess(): void

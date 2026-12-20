@@ -34,6 +34,7 @@ final class SapiEmitterTest
             ['Set-Cookie: first=1', false],
             ['Set-Cookie: second=2', false],
             ['Content-Type: text/plain', true],
+            ['Content-Length: 7', true],
         ]);
         Assert::same($sapi->chunks, ['created']);
     }
@@ -43,29 +44,31 @@ final class SapiEmitterTest
         $sapi = self::emit(new Response(202, ['Location' => '/jobs/1']));
 
         Assert::same($sapi->statuses, [202]);
-        Assert::same($sapi->headersBeforeStatus, 1);
+        Assert::same($sapi->headersBeforeStatus, 2);
     }
 
     public function dropsTheDefaultContentTypeOfPhpWhenTheResponseHasNone(): void
     {
-        // Other tests emit untyped responses too, so the setting starts from a known value.
-        $default = \ini_set('default_mimetype', 'text/html');
-        try {
-            self::emit(new Response(200, ['Content-Type' => 'text/plain']));
-            Assert::same(\ini_get('default_mimetype'), 'text/html');
-
-            self::emit(new Response(204));
-            Assert::same(\ini_get('default_mimetype'), '');
-        } finally {
-            \ini_set('default_mimetype', (string) $default);
-        }
+        Assert::false(self::emit(new Response(200, ['Content-Type' => 'text/plain']))->untyped);
+        Assert::true(self::emit(new Response(204))->untyped);
     }
 
-    public function smallBodyGoesOutInOneWriteWithoutDeclaredLength(): void
+    public function resetRestoresTheDefaultContentType(): void
+    {
+        $sapi = new RecordingSapi();
+        $emitter = new SapiEmitter(sapi: $sapi);
+        $emitter->emit(new Response(204), 'GET');
+
+        $emitter->reset();
+
+        Assert::false($sapi->untyped);
+    }
+
+    public function smallBodyGoesOutInOneWriteWithItsOwnLength(): void
     {
         $sapi = self::emit(new Response(200, ['Content-Length' => '100', 'X-After' => 'kept'], 'short'));
 
-        Assert::same($sapi->headers, [['X-After: kept', true]]);
+        Assert::same($sapi->headers, [['X-After: kept', true], ['Content-Length: 5', true]]);
         Assert::same($sapi->chunks, ['short']);
     }
 
@@ -73,7 +76,7 @@ final class SapiEmitterTest
     {
         $sapi = self::emit(new Response(200, [], 'exactly8'), bufferSize: 8);
 
-        Assert::same($sapi->headers, []);
+        Assert::same($sapi->headers, [['Content-Length: 8', true]]);
         Assert::same($sapi->chunks, ['exactly8']);
     }
 
@@ -229,7 +232,7 @@ final class SapiEmitterTest
     {
         $sapi = self::emit(new Response(200, [], 'body'), 'head');
 
-        Assert::same($sapi->headers, []);
+        Assert::same($sapi->headers, [['Content-Length: 4', true]]);
         Assert::same($sapi->chunks, ['body']);
     }
 
@@ -256,13 +259,14 @@ final class SapiEmitterTest
     }
 
     #[DataSet([5], 'small body')]
+    #[DataSet([8, ['abc']], 'body filling the buffer, failing after its first read')]
     #[DataSet([100], 'large body')]
     #[DataSet([null], 'body of unknown size')]
-    public function bodyFailingBeforeTheHeadLeavesNothingBehind(?int $size): void
+    public function bodyFailingBeforeTheHeadLeavesNothingBehind(?int $size, array $chunks = []): void
     {
         $sapi = new RecordingSapi();
         $emitter = new SapiEmitter(8, $sapi);
-        $body = new ScriptedStream([], new \RuntimeException('Failure while rendering the body'), $size);
+        $body = new ScriptedStream($chunks, new \RuntimeException('Failure while rendering the body'), $size);
 
         try {
             $emitter->emit(new Response(200, ['X-Test' => 'yes'], $body), 'GET');
