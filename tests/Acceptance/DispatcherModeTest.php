@@ -7,6 +7,7 @@ namespace Spiral\RapiraBridge\Tests\Acceptance;
 use Rapira\Sdk\Common\Mode;
 use Rapira\Sdk\Testing\Testo\Attribute\RunRapira;
 use Spiral\RapiraBridge\Tests\Acceptance\Support\Http;
+use Spiral\RapiraBridge\Tests\Acceptance\Support\TracingTests;
 use Testo\Assert;
 use Testo\Filter\Group;
 use Testo\Test;
@@ -19,6 +20,8 @@ use Testo\Test;
 #[RunRapira(mode: Mode::Dispatcher, address: self::ADDRESS, readyTimeout: 15.0)]
 final class DispatcherModeTest
 {
+    use TracingTests;
+
     private const ADDRESS = '127.0.0.1:8091';
 
     public function processRunsInTheDispatcherMode(): void

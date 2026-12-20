@@ -6,3 +6,20 @@ entrypoint = "worker.php"
 mode = "dispatcher"
 # rapira refuses several workers with OPcache on PHP older than 8.4.29, 8.5.14 and 8.6.1, which its 0.10 and 0.11 Linux builds bundle.
 workers = 1
+
+# The host exports its spans and those of the application to the Trap of the acceptance suite, see testo.php.
+[otel]
+endpoint = "http://127.0.0.1:18750"
+# Trap decodes OTLP protobuf only with extra packages installed.
+protocol = "http/json"
+service_name = "rapira-bridge-acceptance"
+
+# The configuration the README recommends.
+[http.pool.env]
+TELEMETRY_DRIVER = "otel"
+OTEL_TRACES_EXPORTER = "rapira"
+OTEL_PHP_TRACES_PROCESSOR = "simple"
+OTEL_TRACES_SAMPLER = "parentbased_always_on"
+OTEL_PROPAGATORS = "tracecontext,baggage"
+OTEL_METRICS_EXPORTER = "none"
+OTEL_LOGS_EXPORTER = "none"

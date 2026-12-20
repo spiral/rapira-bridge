@@ -113,6 +113,49 @@ rapira serve
 - A response to `HEAD` declares the length of the body a `GET` would get, without sending it — when the body
   knows its size or the application declared `Content-Length`.
 
+## Tracing
+
+Rapira exports the traces of PHP along with its own: the host opens a span for each request, and the spans of
+the application go to the host and leave with it, under the Resource and the exporter set in `rapira.toml`. Set
+up [`spiral/otel-bridge`](https://github.com/spiral/otel-bridge) as usual, and add
+[`rapira/opentelemetry`](https://github.com/rapira-rs/opentelemetry-php), the span exporter that hands the spans
+to the host. It needs Rapira 0.11+.
+
+```bash
+composer require spiral/otel-bridge rapira/opentelemetry
+```
+
+```toml
+# rapira.toml
+[otel]
+endpoint = "http://127.0.0.1:4318"
+service_name = "shop"
+
+[http.pool.env]
+TELEMETRY_DRIVER = "otel"
+OTEL_TRACES_EXPORTER = "rapira"
+OTEL_PHP_TRACES_PROCESSOR = "simple"
+OTEL_TRACES_SAMPLER = "parentbased_always_on"
+OTEL_PROPAGATORS = "tracecontext,baggage"
+OTEL_METRICS_EXPORTER = "none"
+OTEL_LOGS_EXPORTER = "none"
+```
+
+- `OTEL_TRACES_EXPORTER = "rapira"` goes in the pool env only: the host takes the `OTEL_*` variables of its own
+  environment too, and refuses to start with an exporter other than `otlp` or `none`. Without it the SDK
+  exports over OTLP itself, past the host.
+- The host batches the spans, so PHP exports each at once: a batch in PHP only delays the spans and loses them
+  with the process.
+- The host decides whether a request is sampled and passes its span to PHP in the `traceparent` header of the
+  request. The bridge hands all the request headers to the Spiral pipeline, and a parent-based sampler follows
+  the decision of the host. `parentbased_traceidratio` samples only the traces PHP starts itself, as a console
+  command does; `traceidratio` would thin out the sampled requests a second time, and `always_on` would export
+  spans whose parent the host did not export.
+- The propagators must read the header the host writes, `traceparent` of W3C Trace Context.
+- `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` of PHP are ignored: the Resource is the host's. Set the
+  service name in `[otel]`.
+- `OTEL_SDK_DISABLED=true` in the environment of the host turns off tracing in PHP too.
+
 ## Limitations
 
 - In the worker and classic modes PHP appends `;charset=UTF-8` to a `text/*` content type that names no charset.
@@ -132,6 +175,9 @@ composer test:unit
 composer test:feature     # the application against a scripted Rapira runtime
 composer test:acceptance  # the application under the real `rapira` binary, downloaded on demand, and `php -S`
 ```
+
+The acceptance suite starts [Trap](https://github.com/buggregator/trap) on port 18750 to take the traces the host
+exports, or uses one already listening there.
 
 Static analysis, mutation testing and code style run from isolated installs in `vendor-bin`:
 
