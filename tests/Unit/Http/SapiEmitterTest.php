@@ -102,6 +102,44 @@ final class SapiEmitterTest
         Assert::same($sapi->chunks, ['one,', 'two']);
     }
 
+    public function bodyOfUnknownSizeKeepsTheDeclaredLength(): void
+    {
+        $body = new ScriptedStream(['abcdef', 'ghij'], ignoreLength: true);
+
+        $sapi = self::emit(new Response(200, ['Content-Length' => '8'], $body), bufferSize: 4);
+
+        Assert::same($sapi->headers, [['Content-Length: 8', true]]);
+        Assert::same($sapi->chunks, ['abcdef', 'gh']);
+    }
+
+    public function bodyOfUnknownSizeDeclaredEmptyIsNotRead(): void
+    {
+        $body = new ScriptedStream([], new \RuntimeException('The body was read.'));
+
+        $sapi = self::emit(new Response(200, ['Content-Length' => '0'], $body));
+
+        Assert::same($sapi->headers, [['Content-Length: 0', true]]);
+        Assert::same($sapi->chunks, []);
+    }
+
+    public function overdeliveringStreamIsCutAtTheDeclaredLength(): void
+    {
+        $body = new ScriptedStream(['abcdefgh', 'ijkl'], size: 6, ignoreLength: true);
+
+        $sapi = self::emit(new Response(200, [], $body), bufferSize: 4);
+
+        Assert::same($sapi->headers, [['Content-Length: 6', true]]);
+        Assert::same($sapi->chunks, ['abcdef']);
+    }
+
+    public function nothingPastTheDeclaredLengthIsWritten(): void
+    {
+        $sapi = self::emit(new Response(200, [], new ScriptedStream(['abcdefgh'], size: 6)), bufferSize: 4);
+
+        Assert::same($sapi->headers, [['Content-Length: 6', true]]);
+        Assert::same($sapi->chunks, ['abcd', 'ef']);
+    }
+
     public function emptyBodyOfUnknownSizeWritesNothing(): void
     {
         $body = new GeneratorStream((static function (): \Generator {

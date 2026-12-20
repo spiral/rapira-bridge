@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Spiral\RapiraBridge\Http\Internal;
 
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\StreamInterface;
 
 /**
  * Writes a PSR-7 response through the SAPI: `header()`, then the output buffers closed, then the body.
@@ -111,15 +112,34 @@ final readonly class SapiEmitter
             return;
         }
 
-        $size === null or $headers['Content-Length'] = [(string) $size];
+        // Without a declared length a multi-write response falls back to chunked encoding on HTTP/1.1.
+        $length = $size ?? $declared;
+        $length === null or $headers['Content-Length'] = [(string) $length];
+
         // The first chunk is read before the head is set, so a failure at the start can still be answered.
-        $chunk = $body->eof() ? '' : $body->read($this->bufferSize);
+        $chunk = $length === 0 || $body->eof() ? '' : $this->read($body, $length);
         $this->writeHead($status, $headers, $typed);
+        $length === null or $length -= \strlen($chunk);
         $chunk === '' or $this->sapi->write($chunk);
-        while (!$body->eof()) {
-            $chunk = $body->read($this->bufferSize);
+
+        while (($length === null || $length > 0) && !$body->eof()) {
+            $chunk = $this->read($body, $length);
+            $length === null or $length -= \strlen($chunk);
             $chunk === '' or $this->sapi->write($chunk);
         }
+    }
+
+    /**
+     * @param positive-int|null $remaining Bytes left to the declared length.
+     */
+    private function read(StreamInterface $body, ?int $remaining): string
+    {
+        if ($remaining === null) {
+            return $body->read($this->bufferSize);
+        }
+
+        // PSR-7 reads return "up to" the length, but a stream may hand out more.
+        return \substr($body->read(\min($this->bufferSize, $remaining)), 0, $remaining);
     }
 
     /**
