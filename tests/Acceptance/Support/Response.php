@@ -8,11 +8,13 @@ final readonly class Response
 {
     /**
      * @param array<lowercase-string, list<string>> $headers
+     * @param float $firstByte Seconds from the request to the first byte of the response.
      */
     public function __construct(
         public int $status,
         public string $body,
         public array $headers,
+        public float $firstByte = 0.0,
     ) {}
 
     /**

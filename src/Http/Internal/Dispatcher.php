@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Spiral\RapiraBridge\Http\Internal;
 
 use Psr\Container\ContainerInterface;
-use Psr\Http\Message\ResponseFactoryInterface;
-use Psr\Http\Message\ResponseInterface;
 use Rapira\Dispatcher as RapiraDispatcher;
 use Rapira\Exception\ClosedException;
 use Rapira\Exception\WorkDiscardedException;
@@ -16,10 +14,8 @@ use Rapira\Mode;
 use Rapira\Sdk\Http\DispatcherRequestFactory;
 use Spiral\Attribute\DispatcherScope;
 use Spiral\Boot\DispatcherInterface;
-use Spiral\Boot\Environment\AppEnvironment;
 use Spiral\Boot\FinalizerInterface;
-use Spiral\Exceptions\ExceptionHandlerInterface;
-use Spiral\Exceptions\Verbosity;
+use Spiral\Http\Config\HttpConfig;
 use Spiral\Http\Http;
 
 /**
@@ -34,15 +30,19 @@ use Spiral\Http\Http;
 #[DispatcherScope(scope: 'http')]
 final readonly class Dispatcher implements DispatcherInterface
 {
+    /** @var positive-int */
+    private int $bufferSize;
+
     public function __construct(
         private HttpDispatcher $dispatcher,
         private DispatcherRequestFactory $requestFactory,
         private Http $http,
-        private ExceptionHandlerInterface $errorHandler,
-        private ResponseFactoryInterface $responseFactory,
+        private ErrorResponder $errors,
         private FinalizerInterface $finalizer,
-        private AppEnvironment $environment,
-    ) {}
+        HttpConfig $config,
+    ) {
+        $this->bufferSize = BufferSize::from($config, ExchangeEmitter::DEFAULT_BUFFER_SIZE);
+    }
 
     public static function canServe(Mode $mode, ContainerInterface $container): bool
     {
@@ -86,10 +86,10 @@ final readonly class Dispatcher implements DispatcherInterface
             try {
                 $response = $this->http->handle($this->requestFactory->create($exchange));
             } catch (\Throwable $e) {
-                $response = $this->errorToResponse($e);
+                $response = $this->errors->respond($e);
             }
 
-            $emitter = new ExchangeEmitter($exchange);
+            $emitter = new ExchangeEmitter($exchange, $this->bufferSize);
             try {
                 $emitter->emit($response);
             } catch (WorkDiscardedException) {
@@ -97,7 +97,7 @@ final readonly class Dispatcher implements DispatcherInterface
             } catch (\Throwable $e) {
                 if ($emitter->isCommitted()) {
                     // Nothing can replace a response whose head is out.
-                    $this->errorHandler->report($e);
+                    $this->errors->report($e);
                 } else {
                     $this->emitError($emitter, $e);
                 }
@@ -112,30 +112,9 @@ final readonly class Dispatcher implements DispatcherInterface
     private function emitError(ExchangeEmitter $emitter, \Throwable $e): void
     {
         try {
-            $emitter->emit($this->errorToResponse($e));
+            $emitter->emit($this->errors->respond($e));
         } catch (\Throwable) {
             // The host closed the exchange, or the error response failed too: nobody left to answer.
         }
-    }
-
-    private function errorToResponse(\Throwable $e): ResponseInterface
-    {
-        $this->errorHandler->report($e);
-
-        $response = $this->responseFactory->createResponse(500);
-        if ($this->environment->isProduction()) {
-            return $response;
-        }
-
-        try {
-            $details = $this->errorHandler->render($e, Verbosity::VERBOSE);
-        } catch (\Throwable) {
-            // A failing renderer must not take the worker down with the error it was rendering.
-            return $response;
-        }
-
-        $response->getBody()->write($details);
-
-        return $response->withHeader('Content-Type', 'text/plain; charset=utf-8');
     }
 }
