@@ -40,6 +40,7 @@ final readonly class NativeSapi implements Sapi
     {
         // Closing stops at the first buffer opened without the removable flag: `ob_end_flush()` on it only raises
         // a notice, and the buffers under it cannot be reached.
+        /** @var list<array{flags: int, ...}> $buffers */
         $buffers = \ob_get_status(true);
         for ($i = \count($buffers) - 1; $i >= 0; --$i) {
             if (($buffers[$i]['flags'] & \PHP_OUTPUT_HANDLER_REMOVABLE) === 0) {
