@@ -88,6 +88,24 @@ trait SapiModeTests
         Assert::same(Http::request('GET', self::url('/hello'))->header('content-type'), 'text/html; charset=UTF-8');
     }
 
+    public function sendsNoContentTypeForBodilessResponseWithoutOne(): void
+    {
+        $response = Http::request('GET', self::url('/empty'));
+
+        Assert::same($response->status, 204);
+        Assert::null($response->header('content-type'));
+    }
+
+    public function dropsOutputLeftInBuffer(): void
+    {
+        $response = Http::request('GET', self::url('/buffered'));
+
+        Assert::same($response->status, 200);
+        Assert::same($response->header('x-kept'), 'yes');
+        Assert::same($response->header('content-length'), '4');
+        Assert::same($response->body, 'body');
+    }
+
     public function writesLargeBody(): void
     {
         $size = 10 * 1024 * 1024;

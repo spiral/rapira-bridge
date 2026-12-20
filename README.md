@@ -130,7 +130,7 @@ rapira serve
 composer test             # all suites, the acceptance one included
 composer test:unit
 composer test:feature     # the application against a scripted Rapira runtime
-composer test:acceptance  # the application under the real `rapira` binary, downloaded on demand
+composer test:acceptance  # the application under the real `rapira` binary, downloaded on demand, and `php -S`
 ```
 
 Static analysis, mutation testing and code style run from isolated installs in `vendor-bin`:

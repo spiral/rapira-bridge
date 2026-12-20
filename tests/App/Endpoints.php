@@ -39,6 +39,8 @@ final class Endpoints implements RequestHandlerInterface
                 ->withHeader('Content-Length', '1000'),
             '/status' => $this->text('', (int) ($query['code'] ?? 200)),
             '/untyped' => $this->text('untyped')->withoutHeader('Content-Type'),
+            '/empty' => $this->responses->createResponse(204)->withoutHeader('Content-Type'),
+            '/buffered' => $this->buffered(),
             '/accepted' => $this->text('queued', 202)->withHeader('Location', '/jobs/1'),
             '/large' => $this->text(\str_repeat('x', (int) ($query['size'] ?? 0))),
             '/generator' => $this->responses->createResponse()->withBody(new GeneratorStream((static function (): \Generator {
@@ -59,6 +61,18 @@ final class Endpoints implements RequestHandlerInterface
             ),
             default => $this->text('Not found', 404),
         };
+    }
+
+    /**
+     * Leaves an output buffer open with output in it, as a template rendered to a forgotten buffer would.
+     */
+    private function buffered(): ResponseInterface
+    {
+        \ob_start();
+        /** @psalm-suppress ForbiddenCode The output is what the endpoint is about. */
+        echo 'stray,';
+
+        return $this->text('body')->withHeader('X-Kept', 'yes');
     }
 
     private function echo(ServerRequestInterface $request): ResponseInterface
