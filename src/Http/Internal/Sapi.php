@@ -44,7 +44,7 @@ interface Sapi
     public function headersSent(): bool;
 
     /**
-     * Closes the open output buffers, sending on what they hold, so the body goes to the SAPI unbuffered.
+     * Closes the open output buffers, dropping what they hold, so the body goes to the SAPI unbuffered and alone.
      */
     public function closeBuffers(): void;
 

@@ -119,7 +119,7 @@ rapira serve
 - In the worker and classic modes output printed outside the response, such as a debug `echo` in a middleware,
   goes out ahead of it, as under PHP-FPM: the response is refused and the failure reported. Catching such
   output is the job of a middleware. Output buffers still open when the response goes out, such as the one of
-  `output_buffering`, are closed first, so a streamed body is not held back.
+  `output_buffering`, are closed first, so a streamed body is not held back, and what they hold is dropped.
 - With `spiral/sapi-bridge` in the same kernel, keep `HttpBootloader` among the `LOAD` bootloaders, not the app
   ones: `SapiBootloader` adds its dispatcher once `LOAD` has booted, and under Rapira, where `PHP_SAPI` is not
   `cli`, it takes every process it is asked about first.

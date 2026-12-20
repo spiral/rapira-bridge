@@ -50,7 +50,7 @@ final readonly class NativeSapi implements Sapi
     #[\Override]
     public function closeBuffers(): void
     {
-        // Closing stops at the first buffer opened without the removable flag: `ob_end_flush()` on it only raises
+        // Closing stops at the first buffer opened without the removable flag: `ob_end_clean()` on it only raises
         // a notice, and the buffers under it cannot be reached.
         /** @var list<array{flags: int, ...}> $buffers */
         $buffers = \ob_get_status(true);
@@ -59,7 +59,7 @@ final readonly class NativeSapi implements Sapi
                 return;
             }
 
-            \ob_end_flush();
+            \ob_end_clean();
         }
     }
 

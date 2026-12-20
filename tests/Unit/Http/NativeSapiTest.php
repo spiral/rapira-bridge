@@ -44,8 +44,8 @@ final class NativeSapiTest
         // A notice would have been thrown and failed the process.
         Assert::same($exitCode, 0);
         Assert::same($stderr, (string) $level);
-        // Closed buffers send on what they hold, nothing is dropped.
-        Assert::same($stdout, \str_repeat('x', \substr_count($stack, ',') + 1));
+        // What the closed buffers held is dropped; the ones left open send theirs when the process ends.
+        Assert::same($stdout, \str_repeat('x', $level));
     }
 
     /**

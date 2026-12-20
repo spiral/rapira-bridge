@@ -122,8 +122,8 @@ final readonly class SapiEmitter
             return;
         }
 
-        // Without a declared length a multi-write response falls back to chunked encoding on HTTP/1.1.
         $length = $size ?? $declared;
+        // Without a declared length a multi-write response falls back to chunked encoding on HTTP/1.1.
         $length === null or $headers['Content-Length'] = [(string) $length];
 
         // The first chunk is read before the head is set, so a failure at the start can still be answered.
@@ -171,9 +171,8 @@ final readonly class SapiEmitter
         // After the headers: PHP turns a `Location` header into a redirect unless the status is 201 or 3xx.
         $this->sapi->status($status);
 
-        // Only once the head is set: closing a buffer sends on what it holds, a notice caught by `output_buffering`
-        // for one, and sent before the head that output would commit a bare `200` in its place. Closed, the buffers
-        // no longer hold back the chunks of a streamed body.
+        // What a buffer holds, a notice caught by `output_buffering` for one, is dropped: ahead of the body it would
+        // break the declared length. Closed, the buffers no longer hold back the chunks of a streamed body.
         $this->sapi->closeBuffers();
     }
 }
