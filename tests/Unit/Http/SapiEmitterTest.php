@@ -102,6 +102,14 @@ final class SapiEmitterTest
         Assert::same($sapi->chunks, ['one,', 'two']);
     }
 
+    public function streamedBodyDeclaresItsOwnSizeOverTheDeclaredLength(): void
+    {
+        $sapi = self::emit(new Response(200, ['Content-Length' => '4'], 'whole body'), bufferSize: 3);
+
+        Assert::same($sapi->headers, [['Content-Length: 10', true]]);
+        Assert::same($sapi->chunks, ['who', 'le ', 'bod', 'y']);
+    }
+
     public function bodyOfUnknownSizeKeepsTheDeclaredLength(): void
     {
         $body = new ScriptedStream(['abcdef', 'ghij'], ignoreLength: true);
