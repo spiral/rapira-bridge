@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.11.0](https://github.com/spiral/rapira-bridge/compare/0.10.0...0.11.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* serve the Rapira classic and worker modes ([#11](https://github.com/spiral/rapira-bridge/issues/11))
+* **deps:** the worker mode is no longer reported as unsupported; without `HttpBootloader` it fails with a hint which bootloader to add.
+
+### Features
+
+* serve the Rapira classic and worker modes ([#11](https://github.com/spiral/rapira-bridge/issues/11)) ([55018b1](https://github.com/spiral/rapira-bridge/commit/55018b1274fbdb37ed65062a57f60f96ab9fb7df))
+
+
+### Documentation
+
+* document tracing with spiral/otel-bridge through the Rapira host ([#15](https://github.com/spiral/rapira-bridge/issues/15)) ([45c1799](https://github.com/spiral/rapira-bridge/commit/45c17994d5a53ed7c8d0dad231eb956c0e44f753))
+
+
+### Build System
+
+* **deps:** update rapira to 0.11 ([55018b1](https://github.com/spiral/rapira-bridge/commit/55018b1274fbdb37ed65062a57f60f96ab9fb7df))
+
 ## 0.10.0 (2026-12-05)
 
 
