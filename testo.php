@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Rapira\Sdk\Testing\Testo\RunRapiraPlugin;
+use Spiral\RapiraBridge\Tests\Acceptance\Support\Telemetry\TelemetryPlugin;
 use Testo\Application\Config\ApplicationConfig;
 use Testo\Application\Config\Plugin\SuitePlugins;
 use Testo\Application\Config\SuiteConfig;
@@ -30,6 +31,7 @@ return new ApplicationConfig(
                     phpVersion: $phpVersion,
                     version: "^{$rapiraVersion}",
                 ),
+                new TelemetryPlugin(__DIR__ . '/vendor/buggregator/trap/bin/trap'),
             ),
         ),
     ],
