@@ -77,7 +77,8 @@
         "test:feature": "testo --suite=Feature",
         "test:acceptance": "testo --suite=Acceptance",
         "infect": "infection --configuration=infection.json5",
-        "infect:ci": "infection --configuration=infection.json5 --threads=max --show-mutations --ignore-msi-with-no-mutations --min-msi=90 --min-covered-msi=90",
+        "infect:ci": "infection --configuration=infection.json5 --threads=max --show-mutations --min-msi=90 --min-covered-msi=90",
+        "infect:ci-diff": "infection --configuration=infection.json5 --threads=max --show-mutations --min-msi=90 --min-covered-msi=90 --git-diff-lines --ignore-msi-with-no-mutations",
         "psalm": "psalm -c vendor-bin/psalm/psalm.xml",
         "psalm:baseline": "psalm -c vendor-bin/psalm/psalm.xml --set-baseline=vendor-bin/psalm/psalm-baseline.xml",
         "psalm:ci": "psalm -c vendor-bin/psalm/psalm.xml --output-format=github --shepherd --show-info=false --stats --threads=4"
