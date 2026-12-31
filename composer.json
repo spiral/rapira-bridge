@@ -10,20 +10,20 @@
         "worker",
         "dispatcher"
     ],
-    "license": "MIT",
     "homepage": "https://spiral.dev",
-    "support": {
-        "issues": "https://github.com/spiral/rapira-bridge/issues",
-        "source": "https://github.com/spiral/rapira-bridge",
-        "docs": "https://spiral.dev/docs",
-        "chat": "https://discord.gg/V6EK4he"
-    },
+    "license": "MIT",
     "authors": [
         {
             "name": "Aleksei Gagarin",
             "homepage": "https://github.com/roxblnfk"
         }
     ],
+    "support": {
+        "issues": "https://github.com/spiral/rapira-bridge/issues",
+        "source": "https://github.com/spiral/rapira-bridge",
+        "docs": "https://spiral.dev/docs",
+        "chat": "https://discord.gg/spiralphp"
+    },
     "funding": [
         {
             "type": "github",
